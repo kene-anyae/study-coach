@@ -13,3 +13,6 @@ __pycache__/
 # Your own notes are private. Only the sample note is committed.
 /notes/*
 !/notes/sample.md
+
+# The coach writes Mastery API's output here. It contains topic names.
+*.log
