@@ -751,12 +751,12 @@ Mastery API must be installed once in its own folder, as its README describes.
 - **Indirect packages are not pinned**, as in Mastery API. A new release of one could turn GitHub red without a change here.
 - **Memory.** The model file is 3.3 GB. After quitting, Ollama keeps it loaded for about 5 minutes. `ollama stop qwen3.5:4b` frees it at once.
 
-## Open questions
+## Decisions
 
-The design uses the default until the product manager says otherwise.
+Settled by the product manager on 2026-12-29:
 
-1. Should the coach ask before it creates a topic, since topics cannot be changed? Default: no. A wrong topic is harmless, and a new `#` heading starts a new one.
-2. If grading fails 3 times, should the student decide? Default: yes, as described above. The alternative is to stop, but then one answer could block the topic.
+1. The coach does not ask before it creates a topic. A wrong topic is harmless, and a new `#` heading starts a new one.
+2. If grading fails 3 times, the student decides, as described above. Stopping could let one answer block the topic.
 
 ## Later
 
