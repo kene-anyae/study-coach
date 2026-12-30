@@ -57,6 +57,8 @@ def fail(problem, expected, actual):
 
 def test_ask_student_shows_the_question_and_returns_the_answer():
     question = "Where do the light reactions happen?"
+    # The spaces and the capital letters show whether the answer comes back exactly as it was.
+    answer = "  In the Stroma "
     check(
         "ask_student",
         state={
@@ -65,9 +67,9 @@ def test_ask_student_shows_the_question_and_returns_the_answer():
             "excerpt": "They happen in the thylakoid membranes.",
             "question": question,
         },
-        reply="in the stroma",
+        reply=answer,
         expected_pause={"kind": "question", "category": "Light reactions", "question": question},
-        expected={"answer": "in the stroma"},
+        expected={"answer": answer},
     )
 
 

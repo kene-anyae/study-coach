@@ -148,7 +148,7 @@ The example category has 5 answers.
 | While a question is on screen | Paused in `ask_student` | The same question is shown | once, later |
 | In the instant between pressing Enter and the checkpoint | Paused in `ask_student` | The same question is shown and the answer must be typed again | once |
 | While grading | At `grade_answer`, with the answer | The saved answer is graded | once |
-| While the grade is on screen | Paused in `confirm_grade` | The same grade is shown | once, later |
+| While the grade is on screen | Paused in `confirm_grade` | The question, the answer and the same grade are shown | once, later |
 | Just before the `POST` | At `save_answer`, `answered_before = 5` | API says 5, so it is sent | once |
 | During the `POST`, and it never took effect | same | API says 5, so it is sent | once |
 | During the `POST`, and the API finished it | same | API says 6, so it is not sent | once |
@@ -169,23 +169,34 @@ Two copies of the coach cannot cause this, because only one can run at a time (s
 
 ## Sessions
 
-- **Identity.** A session belongs to a topic, not to a file: `thread_id = topic.casefold()`. Mastery API finds topics the same way.
+- **Identity.** A session belongs to a topic, not to a file: `thread_id = topic.casefold()`. Mastery API finds topics the same way. If the topic does not exist in Mastery API, a saved session of it is out of date, for example because the student has deleted `mastery.db` to start from zero. It could ask about a heading that no longer exists, so the coach drops it and starts a new one.
 - **Place.** One file, `sessions.sqlite`, in the project root, whatever the current directory is. The environment variable `COACH_SESSIONS` replaces the path if set and not empty, like `MASTERY_DB` in Mastery API.
 - **Content.** The state above, so it contains pieces of the notes and the student's answers. `*.sqlite` is git-ignored. A test with 10 categories grew by 15 MB per 100 questions.
 - **Clean up.** When the topic is mastered, `run_session` deletes its saved steps with `delete_thread`. The space is reused for the next topic. To erase everything, delete the file: only a waiting question is lost, because results live in Mastery API.
 - **One coach at a time.** The coach holds an exclusive lock on the file while it runs. A second copy stops with exit code 7. Windows releases the lock even after a hard kill.
+- **A wrong exercise leaves its result in the file.** The next start carries on after it, so the same error can come back although the exercise is right by then. `study()` therefore adds a note to every unexpected error: run `python -m exercises`, and if the error stays after all of them pass, delete the session file.
 
 ```python
 # how open_sessions takes the lock
 connection = sqlite3.connect(path, check_same_thread=False, timeout=1)
-connection.execute("PRAGMA locking_mode=EXCLUSIVE")
 saver = SqliteSaver(connection)
+connection.execute("PRAGMA locking_mode=EXCLUSIVE")
+...                                    # the two checks below, before anything is written
 saver.setup()
 connection.execute("BEGIN EXCLUSIVE")   # fails with "database is locked" if another coach runs
 connection.execute("COMMIT")
 ```
 
-The error for a second coach has `sqlite_errorname == "SQLITE_BUSY"`. Any other `sqlite3.Error` here means that the file cannot be used.
+Two checks come before anything is written, so a file that fails one of them stays exactly as it is:
+
+- **Damage.** `PRAGMA quick_check(1)` must answer `ok`.
+- **Another program's database**, for example Mastery API's, if `COACH_SESSIONS` points to it. The file may only have the tables that `SqliteSaver` creates, `checkpoints` and `writes`. This message does not advise deleting the file. A foreign table that is also called `checkpoints` is not noticed. Looking at its columns too could refuse our own file if the coach was killed while creating it.
+
+A killed program can leave its newest changes in a second file, `sessions.sqlite-wal`. SQLite would move them into the first one when it is closed. If the coach cannot use the file, it prevents that.
+
+**Damage inside the saved state.** `quick_check` does not look into what LangGraph has saved. So any error while `run_session` reads the saved session also means that the file is damaged: exit code 7, and the file stays as it is. No node runs at that moment, so the error cannot come from exercises 1 to 3. A wrong exercise 4 could cause one, so `study()` first checks that the graph uses the given checkpointer. Damage that still looks like a valid state can only show later, as an error with exit code 1. Its hint says to delete the session file.
+
+The error for a second coach has `sqlite_errorname == "SQLITE_BUSY"`. Any other `sqlite3.Error` here means that the file cannot be used. An `sqlite3.Error` during the session, for example because the disk is full, also ends the coach with exit code 7 and the path of the file.
 
 `run_session` looks at `graph.get_state(config)` to decide how to start:
 
@@ -193,8 +204,12 @@ The error for a second coach has `sqlite_errorname == "SQLITE_BUSY"`. Any other 
 |---|---|---|
 | `values` is empty | New session | `{"topic": topic}` |
 | `interrupts` is not empty | Waiting for the student | Show `interrupts[0].value` again, then `Command(resume=reply)` |
-| `next` is not empty, no interrupts | Stopped inside a node | `None`, which means "carry on" |
-| `next` is empty, `values` is not | Finished, but stopped before the clean up | `{"topic": topic}` |
+| `tasks` is not empty, no interrupts | Stopped inside a node, or just after one | `None`, which means "carry on" |
+| `tasks` is empty, `values` is not | Finished, but stopped before the clean up | `{"topic": topic}` |
+
+The last two rows look at `tasks` and not at `next`. LangGraph saves what a node returned, and a moment later the checkpoint after it. If the program stops in between, `next` is empty, exactly as at the end of the graph, but `tasks` still has the node. A new start would then lose what the node returned.
+
+When the coach continues at a grade, or just before one, the question and the student's own answer are shown again before the grade. Without them, the student could not decide between `s` and `f`. When it continues inside `write_question` or `grade_answer`, the usual line for that step is shown again. All of this comes from the saved state, so the values in [Pauses](#pauses) stay the same.
 
 After that it repeats: stream until the graph pauses or ends, show the pause, get a reply, resume. It uses `graph.stream(..., stream_mode="updates", durability="sync")`, so the screen can show each step as it finishes. A pause arrives as an update named `__interrupt__`.
 
@@ -244,7 +259,7 @@ All problems are found before anything is created in Mastery API, because a topi
 `open_topic` runs at every start, before the session continues. Names are compared trimmed and with `casefold()`. The order of categories does not matter.
 
 1. `GET /progress?topic=<name>`.
-2. **404 `topic_not_found`**: `POST /topics` with all categories, then `GET /progress` again.
+2. **404 `topic_not_found`**: drop a saved session of this topic (see [Sessions](#sessions)), then `POST /topics` with all categories, then `GET /progress` again. The session goes first, so a kill or an error in between does not leave the old session next to a new topic.
 3. **200, same categories**: continue with the existing results. The screen shows names as first created.
 4. **200, different categories**: stop with exit code 3 and change nothing, neither in the API nor in the session:
 
@@ -408,6 +423,7 @@ Writing a question about Calvin cycle...
 - Commands ignore case and outer spaces. Only the exact text `/quit` is a command at the answer prompt: `quit` and `q` are answers.
 - Enter alone never saves a grade. Otherwise pasting two lines, or pressing Enter while waiting, could save a grade the student never saw.
 - Stopping prints `Stopped. Your place is saved. Run the same command to continue.` If it happens before the session is open, it prints `Stopped.`
+- After `main()`, the program ends with `os._exit()`, as soon as its output is written. If Ctrl+C comes in the moment in which LangGraph starts a thread, nobody tells that thread to end, and Python would wait for it forever. An error with exit code 1 ends in Python's usual way, with its traceback.
 - Control characters are removed from answers. Characters the terminal cannot show are printed as `?` (`errors="replace"` on both output streams), so they never crash the program.
 
 ### Errors and exit codes
@@ -417,7 +433,7 @@ Errors go to stderr as `Error: ` plus a message, without a traceback. Every expe
 | Code | Class | Situation | The message contains |
 |---|---|---|---|
 | 0 | | Mastered, or the student stopped | |
-| 1 | | A bug, or an error in a started exercise | Python's traceback, on purpose |
+| 1 | | A bug, or an error in a started exercise | Python's traceback, on purpose. During the session also `python -m exercises` and the path of the session file |
 | 2 | | Wrong command line | argparse's usage text |
 | 3 | `NotesError` | File missing, is a folder, or cannot be opened | the path |
 | 3 | | File over 1,000,000 bytes | `too large` |
@@ -442,7 +458,9 @@ Errors go to stderr as `Error: ` plus a message, without a traceback. Every expe
 | 6 | | Mastery API did not start | the path of `mastery-api.log` |
 | 6 | | Connection lost, no reply within 15 seconds (a write there can wait 12.5), or an unexpected status | the API's message if there is one, and `Run the same command` |
 | 7 | `SessionError` | Another coach is running | `already running` |
-| 7 | | `sessions.sqlite` cannot be opened or is not a database | the path |
+| 7 | | `sessions.sqlite` cannot be opened, is damaged or is not a database | the path |
+| 7 | | The file is the database of another program | the path, `COACH_SESSIONS` |
+| 7 | | A database error during the session, for example a full disk | the path |
 
 ## Starting everything with one command
 
@@ -540,7 +558,7 @@ Imports the student needs are already at the top of the file. Each exercise has 
 | Not started | `Exercise 1 is not started. Read exercises\ex1_lesson.md, then edit exercises\ex1_pick_category.py.` | 1 |
 | Tests fail, or the file has a syntax error | pytest's output, then `Exercise 1 is not finished yet. Start with the first failure above.` | 1 |
 | Tests pass | `Exercise 1 passed.` and the next lesson to read | 0 |
-| Ctrl+C while the tests run, for example because of an endless loop | One or two lines: which exercise was running, its file, and that a loop that never ends is a possible reason. No traceback | 1 |
+| Ctrl+C while the tests run, for example because of an endless loop | One or two lines: which exercise was running, its file, and that a loop that never ends is a possible reason. No traceback. With redirected output, such as `> out.txt`, PowerShell ends the check command itself, so no message appears. The tests stop in any case | 1, or PowerShell's own code with redirected output |
 | Exercise 4, while 1, 2 or 3 does not pass | `Exercise 4 needs exercises 1 to 3. Exercise 2 does not pass yet.` | 1 |
 | Check all | One line each: `passed`, `not finished` or `not started` | 0 only if all four passed |
 | Any other number or word | argparse's usage text | 2 |

@@ -33,6 +33,7 @@ EXERCISES = {
     1: Exercise("ex1_pick_category.py", ["pick_category"]),
     2: Exercise("ex2_choose_next_step.py", ["choose_next_step"]),
     3: Exercise("ex3_pause.py", ["ask_student", "confirm_grade"]),
+    4: Exercise("ex4_build_graph.py", ["build_graph"]),
 }
 
 

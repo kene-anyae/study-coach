@@ -1,5 +1,6 @@
 """Talks to Mastery API, which keeps every result and decides when a topic is mastered."""
 
+from collections.abc import Callable
 from typing import Any, TypedDict
 
 import httpx
@@ -132,14 +133,17 @@ def unexpected_reply(response: httpx.Response) -> MasteryError:
     return MasteryError(f"{text}\n{RUN_AGAIN}")
 
 
-def open_topic(api: MasteryApi, notes: Notes) -> tuple[Progress, bool]:
+def open_topic(
+    api: MasteryApi, notes: Notes, on_create: Callable[[], None] = lambda: None
+) -> tuple[Progress, bool]:
     """Find the topic of the notes in Mastery API, or create it.
 
-    Return its progress, and True if it was just created.
+    Return its progress, and True if it was just created. `on_create` is called just before that.
     """
     progress = api.get_progress(notes.topic)
     is_new = progress is None
     if is_new:
+        on_create()
         api.create_topic(notes.topic, list(notes.sections))
         progress = api.get_progress(notes.topic)
         if progress is None:

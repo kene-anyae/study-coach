@@ -7,6 +7,7 @@ The coach is a LangGraph program with a few pieces missing. You write those piec
 | 1 | [ex1_lesson.md](ex1_lesson.md) | `ex1_pick_category.py` | A node: which category comes next? |
 | 2 | [ex2_lesson.md](ex2_lesson.md) | `ex2_choose_next_step.py` | A conditional edge: go on or stop? |
 | 3 | [ex3_lesson.md](ex3_lesson.md) | `ex3_pause.py` | Two nodes that wait for the student |
+| 4 | [ex4_lesson.md](ex4_lesson.md) | `ex4_build_graph.py` | The graph that connects everything |
 
 Do them in this order. Each lesson uses ideas from the one before.
 
