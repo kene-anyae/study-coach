@@ -221,7 +221,10 @@ A heading is a line with up to 3 spaces, then `#` or `##`, then at least one spa
 | First `#` heading, anywhere in the file | The topic |
 | No `#` heading | The topic is the file name without its last extension |
 | A second `#` heading, `###` and deeper, `##NoSpace`, or `##` with no text or only `#` characters | Ordinary text of the current section |
-| Any heading inside a code block | Ordinary text. A block starts at a line with 3 or more backticks or tildes and ends at a line with only the same character, at least as many. If it never ends, it runs to the end of the file |
+| Any heading inside a code block | Ordinary text. A block starts at a line that begins with 3 or more backticks or tildes, also after list markers such as `- `, `* ` or `1. `. It ends at a line with only the same character, at least as many. If it never ends, it runs to the end of the file |
+| End of a code block, indented | Outside a list, up to 3 spaces. More spaces or a tab do not end it. For a block that started after a list marker, any indentation ends it |
+| Code on one line, such as ```` ```x = 1``` ```` | Does not start a block |
+| Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---` they are not properties |
 | Line indented by 4 or more spaces | Ordinary text |
 | Text before the first `##`, including Obsidian properties | Not used for questions. The coach says so once at the start |
 | No `##` heading | Error |
@@ -268,6 +271,7 @@ One `ChatOllama` object does both jobs:
 | `num_ctx` | `8192` | Ollama's default here is 4096 tokens. Notes (4,000 characters), question (500) and answer (2,000) must all fit, even in languages that need about one token per character |
 | `num_predict` | `400` | Stops a reply that never ends |
 | `client_kwargs` | `{"timeout": 180, "trust_env": False}` | Gives up after 180 seconds of silence, and ignores proxy settings |
+| `sync_client_kwargs` | `{"follow_redirects": False}` | The `ollama` package follows redirects by default, which could send notes to another computer |
 
 ### What the model must return
 
@@ -454,7 +458,7 @@ Order of checks. The first failure stops the program, and Mastery API is only st
 |---|---|
 | Exactly that | Mastery API is running. Use it, and leave it running at the end |
 | Connection refused | Nothing is there. Start it |
-| Anything else, also no valid reply within 15 seconds | Another program uses the port. Exit code 6 |
+| Anything else, also 15 seconds without a reply | Another program uses the port. Exit code 6 |
 
 **Starting it.** The folder is `mastery-api` next to this project's folder.
 
@@ -468,7 +472,7 @@ subprocess.Popen(
 
 The process inherits the environment, so `MASTERY_DB` still works. The coach repeats the check until it succeeds. It gives up after 15 seconds, or as soon as the process ends. Output goes to `mastery-api.log` in this project's root, which is overwritten each time and git-ignored (add `*.log` to `.gitignore`, because the log contains topic names).
 
-**Stopping it.** `mastery_server` is a context manager. It stops the process in a `finally` block, and only if this run started it: `terminate()`, wait up to 5 seconds, then `kill()`. `terminate()`, Ctrl+C, closing the window and killing the coach were each tried on this machine with a copy of Mastery API:
+**Stopping it.** `mastery_server` is a context manager. It stops the process in a `finally` block, and only if this run started it: `terminate()`, wait up to 5 seconds, then `kill()`. Then it waits 0.1 seconds more: in a `.venv`, `python.exe` runs the real server as a second process, which was measured to end up to 3 milliseconds later. `terminate()`, Ctrl+C, closing the window and killing the coach were each tried on this machine with a copy of Mastery API:
 
 | How the coach ends | Mastery API started by the coach |
 |---|---|
@@ -658,7 +662,9 @@ def open_topic(api: MasteryApi, notes: Notes) -> tuple[Progress, bool]: ...   # 
 
 # coach/server.py
 @contextmanager
-def mastery_server(api: MasteryApi, folder: Path, log_path: Path) -> Iterator[None]: ...
+def mastery_server(
+    api: MasteryApi, folder: Path, log_path: Path, on_start: Callable[[], None] = lambda: None
+) -> Iterator[None]: ...              # calls on_start just before it starts the server
 
 # coach/model.py
 class CoachModel:
@@ -760,4 +766,4 @@ Settled by the product manager on 2026-12-29:
 
 ## Later
 
-An answer id in Mastery API, which would close the remaining gap; avoiding the same category twice in a row; skipping a question; choosing other folders or ports; updating `reference-solution` automatically; a list of all exact package versions; macOS and Linux.
+An answer id in Mastery API, which would close the remaining gap; avoiding the same category twice in a row; skipping a question; warning about sections with only a picture; choosing other folders or ports; updating `reference-solution` automatically; a list of all exact package versions; macOS and Linux.
