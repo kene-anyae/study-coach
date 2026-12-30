@@ -12,7 +12,6 @@ import re
 import sqlite3
 import subprocess
 import sys
-import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -138,7 +137,16 @@ def test_ac2_stopping_and_continuing_at_both_prompts(coach, stop):
     assert coach.api.answers == []
 
     assert coach.start("s", stop) == 0
-    assert after_continuing(coach)[:2] == ["", "The coach says: CORRECT"]
+    assert after_continuing(coach)[:8] == [
+        "",
+        "[Cells] Question 1 about Cells?",
+        "Your answer: right",
+        "",
+        "The coach says: CORRECT",
+        "Your notes say the same.",
+        "s = save, f = flip the grade and save, /quit = stop: s",
+        "Saved as correct. Cells: 1 of 1 correct.",
+    ]
     assert coach.api.answers == [("Cells", True)]
     assert "[Cells] Question 2 about Cells?" in coach.student.screen
 
@@ -177,10 +185,10 @@ def test_ac2_two_topics_take_turns_in_one_session_file(coach):
 # moments, and a student who decides differently when the coach asks again.
 
 CHILD = r"""
-import json, os, signal, sys, threading, time
+import json, os, runpy, signal, sys, threading, time
 from pathlib import Path
 
-from coach import __main__ as program
+import coach.mastery, coach.model, coach.screen
 from coach.screen import Screen
 from coach.session import SqliteSaver
 from fakes import FakeApi, FakeModel
@@ -299,34 +307,40 @@ if plan.get("ctrl c while a thread starts"):
         real_start(self)
         if self.name.startswith("ThreadPoolExecutor"):
             threading.Thread.start = real_start
+            print("^C", flush=True)
             signal.raise_signal(signal.SIGINT)
 
     threading.Thread.start = start
 
-program.check_ollama = lambda name: None
-program.MasteryApi = FileApi
-program.CoachModel = lambda name: FakeModel()
-program.Screen = lambda: Screen(read, write)
+# coach/__main__.py imports these names when it starts, so it gets the fakes.
+coach.model.check_ollama = lambda name: None
+coach.mastery.MasteryApi = FileApi
+coach.model.CoachModel = lambda name: FakeModel()
+coach.screen.Screen = lambda: Screen(read, write)
 os.environ["COACH_SESSIONS"] = str(folder / "sessions.sqlite")
-sys.exit(program.main([str(folder / "notes.md")]))
+sys.argv[1:] = [str(folder / "notes.md")]
+runpy.run_module("coach", run_name="__main__")  # what "python -m coach" does, to the very end
 """
 
 
-def child(folder, **plan):
-    """Start the coach in a process of its own."""
-    return subprocess.Popen(
-        # -u: what it printed must arrive here even if the process never ends
-        [sys.executable, "-u", "-c", CHILD, folder, json.dumps(plan)],
+def run_child(folder, **plan):
+    """Run the coach in a process of its own. Return its exit code and its output.
+
+    The exit code is None if it did not end within a minute. Usually it needs a few seconds.
+    """
+    process = subprocess.Popen(
+        [sys.executable, "-c", CHILD, folder, json.dumps(plan)],
         env=os.environ | {"PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "tests")])},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
     )
-
-
-def run_child(folder, **plan):
-    process = child(folder, **plan)
-    output, _ = process.communicate(timeout=120)
+    try:
+        output, _ = process.communicate(timeout=60)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        output, _ = process.communicate()
+        return None, output
     return process.returncode, output
 
 
@@ -358,24 +372,6 @@ def kill_and_restart(folder, kills, first_grade="s", **plan):
     return folder, results
 
 
-def ctrl_c_while_a_thread_starts(folder):
-    """Return the seconds until the program ends after its last line, or None if it does not."""
-    plan = {"kill": None, "grade": "s", "ctrl c while a thread starts": True}
-    process = child(folder, **plan)
-    try:
-        for line in process.stdout:
-            if STOPPED in line:
-                break
-        start = time.monotonic()
-        process.wait(timeout=5)
-        return time.monotonic() - start
-    except subprocess.TimeoutExpired:
-        return None
-    finally:
-        process.kill()
-        process.communicate()
-
-
 @pytest.fixture(scope="module")
 def runs(tmp_path_factory):
     """Do everything that needs processes of its own. Return the results by name."""
@@ -389,7 +385,9 @@ def runs(tmp_path_factory):
         jobs[f"sync {sync}"] = lambda folder, sync=sync: kill_and_restart(
             folder, ["answer arrived"], sync=sync, **{"slow disk": 0.3}
         )
-    jobs["ctrl c"] = ctrl_c_while_a_thread_starts
+    jobs["ctrl c"] = lambda folder: run_child(
+        folder, kill=None, grade="s", **{"ctrl c while a thread starts": True}
+    )
 
     folders = []
     for name in jobs:
@@ -445,9 +443,10 @@ def test_ac3_without_sync_the_same_test_counts_twice(runs):
 
 @needs_solutions
 def test_ac4_the_program_ends_after_ctrl_c_even_if_a_thread_was_just_starting(runs):
-    """LangGraph starts threads for saving. Python waits for them at the end of the program."""
-    if runs["ctrl c"] is None:
-        pytest.fail(f"The coach still runs 5 seconds after it printed: {STOPPED}")
+    """LangGraph starts threads for saving. Python would wait for them at the end of the program."""
+    exit_code, output = runs["ctrl c"]
+    assert output.endswith(f"\n^C\n{STOPPED}\n")  # the last line arrives, although nobody waits
+    assert exit_code == 0, "The coach still runs a minute after Ctrl+C."
 
 
 class UnreliableApi(FakeApi):
@@ -684,12 +683,14 @@ def test_ac6_the_first_problem_in_the_order_of_the_design_is_reported(coach, mon
 @needs_solutions
 def test_ac6_a_topic_that_was_started_again_does_not_end_in_a_traceback(coach):
     """The student deletes mastery.db to begin from zero, and has renamed a heading. The old
-    session still waits with a question about the old heading."""
+    session, which waits with a grade for the old heading, is dropped."""
     coach.start("right", "/quit")
     coach.api = FakeApi()
     coach.write_notes(NOTES.replace("## Cells", "## The cell"))
-    # Which exit code is right is not in the design, but it is no bug in an exercise.
-    assert coach.start("s", "/quit", "/quit") in (0, 3, 7)
+    assert coach.start("right", "s", "/quit") == 0
+    assert CONTINUING not in coach.student.screen
+    assert "[The cell] Question 1 about The cell?" in coach.student.screen
+    assert coach.api.answers == [("The cell", True)]
 
 
 @needs_solutions
