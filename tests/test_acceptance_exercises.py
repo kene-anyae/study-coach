@@ -150,6 +150,7 @@ WRONG_3 = {
     "wrong kind": pausing('{**from_test("expected_pause"), "kind": "x"}', 'from_test("expected")'),
     "shows a text": pausing('str(from_test("expected_pause"))', 'from_test("expected")'),
     "does not pause": version(3, 'return from_test("expected")'),
+    "calls input()": version(3, "return input()"),
     "hides the pause in try": version(
         3,
         """
@@ -439,6 +440,12 @@ def test_ac4_the_first_failure_points_at_the_mistake(results, number, name, word
     assert "Traceback" not in message and "site-packages" not in message
 
 
+def cases_of_exercise_1(results, project):
+    """Return the right name and the categories of every check in tests/test_ex1.py."""
+    assert results[1]["writes down the cases"]["exit_code"] == 0
+    return [json.loads(line) for line in (project / "cases.txt").read_text().splitlines()]
+
+
 def test_ac4_exercise_1_tests_can_tell_correct_from_answered(results, project):
     """The first tie rule is "fewest answers". Using "correct" there must not pass.
 
@@ -446,11 +453,8 @@ def test_ac4_exercise_1_tests_can_tell_correct_from_answered(results, project):
     not the same number of correct ones. Then the first in the list wins. Both orders are
     needed: one shows "fewest correct answers", the other one "fewest wrong answers".
     """
-    assert results[1]["writes down the cases"]["exit_code"] == 0
-    lines = (project / "cases.txt").read_text().splitlines()
-
     first_is = set()
-    for winner_name, categories in map(json.loads, lines):
+    for winner_name, categories in cases_of_exercise_1(results, project):
         for winner in categories:
             if winner["name"] != winner_name:
                 continue
@@ -464,6 +468,24 @@ def test_ac4_exercise_1_tests_can_tell_correct_from_answered(results, project):
     assert first_is == {"better", "worse"}, (
         "No test has a tie such as 1 of 1 and 0 of 1, in both orders. "
         "So a wrong tie rule is reported as passed."
+    )
+
+
+def test_ac4_exercise_1_tests_reject_comparing_with_the_category_before(results, project):
+    """A common mistake in a loop: compare with the one before, not with the best one so far.
+
+    Then the last category that needs more than the one before it is chosen. That is only wrong
+    if the numbers go down after the largest one and then up again, such as 14, 0, 7.
+    """
+    for winner_name, categories in cases_of_exercise_1(results, project):
+        needed = [answers_needed(item) for item in categories]
+        rises = [i for i in range(1, len(needed)) if needed[i] > needed[i - 1]]
+        if rises and needed[rises[-1]] < max(needed):
+            return
+    pytest.fail(
+        "No test has numbers such as 14, 0, 7. So a loop that compares each category only "
+        "with the one before it is reported as passed.",
+        pytrace=False,
     )
 
 
@@ -584,6 +606,20 @@ def test_ac5_lesson_1_is_right_about_what_sorting_does_to_the_file_on_disk(tmp_p
     assert not says_old or prices_on_disk == [4, 3], (
         f"The lesson says that the disk keeps the old order [4, 3], but it has {prices_on_disk}."
     )
+
+
+def test_ac5_readme_explains_messages_that_really_appear(project, results):
+    readme = (EXERCISES_FOLDER / "README.md").read_text(encoding="utf-8")
+    messages = re.findall(r"^\| `([^`]+)` \|", readme, flags=re.MULTILINE)
+    assert len(messages) == 3
+    run_button, utf_16, input_call = messages
+
+    for number in EXERCISES:
+        output = run_python(project, f"exercises\\{EXERCISES[number].file_name}")[1]
+        assert run_button in output
+    for name in ("saved as UTF-16", "not written, saved as UTF-16"):
+        assert utf_16 in results[1][name]["message"]
+    assert input_call in results[3]["calls input()"]["message"]
 
 
 # --- Criterion 6: the exercises do not import each other -------------------------
