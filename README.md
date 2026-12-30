@@ -147,3 +147,7 @@ Get-NetTCPConnection -LocalPort 8000 -State Listen | ForEach-Object { Stop-Proce
 ## Tickets
 
 [GitHub Issues](https://github.com/kene-anyae/study-coach/issues)
+
+## License
+
+[MIT](LICENSE): you can use, change and share the code, as long as you keep the copyright notice.
