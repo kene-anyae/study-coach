@@ -1,6 +1,141 @@
 # Study Coach
 
-A terminal study coach built with LangGraph. It quizzes you from your own notes, one question at a time, and keeps going back to your weak spots until [Mastery API](https://github.com/kene-anyae/mastery-api) says you have mastered the topic. It runs on a local model, so it is free and your notes stay on your computer.
+A study coach for the terminal, built with [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview). It asks you questions about your own notes, one at a time, and keeps going back to your weak spots until you have mastered the topic.
 
-- Brief: `docs/brief.md`
-- Tickets: [GitHub Issues](https://github.com/kene-anyae/study-coach/issues)
+It runs on a local AI model, so it is free and your notes stay on your computer.
+
+```
+[Light reactions] Where do the light reactions happen?
+Your answer (/quit to stop): in the stroma
+Grading...
+
+The coach says: NOT CORRECT
+Your notes say they happen in the thylakoid membranes, not in the stroma.
+s = save, f = flip the grade and save, /quit = stop: s
+Saved as not correct. Light reactions: 0 of 1 correct.
+```
+
+- **You decide the grade.** A small model is sometimes wrong, so you see every grade before it is saved, and can flip it.
+- **Stop at any time.** The next start continues at the same question. Even if the program is killed, no answer is lost or counted twice.
+- **You write four pieces of it yourself.** They are guided exercises about the main ideas of LangGraph. See [The exercises](#the-exercises).
+
+## Set it up
+
+You need Windows, [Git](https://git-scm.com/download/win), [Python 3.14](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). The model needs 3.3 GB of disk space, and about 4 GB of free memory while it runs.
+
+Run these in PowerShell, in the folder where you keep your projects. The two projects must be next to each other, because the coach looks for Mastery API there.
+
+```powershell
+# Mastery API keeps your results and decides when a topic is mastered
+git clone https://github.com/kene-anyae/mastery-api
+cd mastery-api
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+cd ..
+
+# the coach
+git clone https://github.com/kene-anyae/study-coach
+cd study-coach
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+
+# the model
+ollama pull qwen3.5:4b
+```
+
+## Try it now
+
+On `main`, the four exercises are still empty, so the coach cannot run there yet. The branch `reference-solution` has them solved. In the folder `study-coach`:
+
+```powershell
+git switch reference-solution
+.venv\Scripts\python -m coach notes\sample.md
+```
+
+The first question can take a minute, while the model loads. The coach starts Mastery API by itself and stops it again at the end. Go back with `git switch main`.
+
+## The exercises
+
+| # | You write | You learn |
+|---|---|---|
+| 1 | Which category comes next? | Nodes, and how they change the state |
+| 2 | Go on or stop? | Conditional edges |
+| 3 | Wait for the student | `interrupt()`, and why a node runs twice |
+| 4 | Connect everything | Building a graph with a checkpointer |
+
+Start with [exercises/README.md](exercises/README.md). Then read the first lesson, [exercises/ex1_lesson.md](exercises/ex1_lesson.md), and check your work with:
+
+```powershell
+.venv\Scripts\python -m exercises 1
+```
+
+When all four pass, the coach runs on `main` with your own code.
+
+## Use your own notes
+
+Notes are a Markdown file. The `#` heading is the topic, and each `##` heading is a category that you have to master:
+
+```markdown
+# Photosynthesis
+
+## Light reactions
+- The light reactions happen in the thylakoid membranes of the chloroplast.
+
+## Calvin cycle
+- The Calvin cycle happens in the stroma.
+```
+
+Save it in the folder `notes`, for example as `notes\biology.md`. Git ignores your files there, so they are never uploaded.
+
+```powershell
+.venv\Scripts\python -m coach notes\biology.md
+```
+
+- A category is mastered with at least 10 answers, of which at least 90% are correct. So write enough facts for 10 different questions.
+- You can edit the text at any time. The headings are fixed once you have started, because Mastery API cannot change a topic. For other headings, give the notes a new `#` heading.
+- `--model NAME` uses another Ollama model.
+
+## How it works
+
+```mermaid
+flowchart TD
+    begin([START]) --> check_progress
+    check_progress -->|mastered| finish([END])
+    check_progress -->|not mastered| pick_category
+    pick_category --> write_question
+    write_question --> ask_student
+    ask_student --> grade_answer
+    grade_answer --> confirm_grade
+    confirm_grade --> count_answers
+    count_answers --> save_answer
+    save_answer --> check_progress
+```
+
+Each box is a small Python function, called a node. LangGraph saves the state after each one in `sessions.sqlite`, which is how the coach finds its place again. `count_answers` notes how many answers the category has before a new one is sent. After a crash, the coach compares that number and knows whether the answer had already arrived.
+
+| Folder | What is in it |
+|---|---|
+| `coach` | The finished parts: notes, model, Mastery API, screen, session |
+| `exercises` | The four lessons, the files you edit and the check command |
+| `tests` | All tests. None of them needs Ollama, a model or the internet |
+| `docs` | The brief, and the [design](docs/design.md) with the reason for each decision |
+
+Run the tests with `.venv\Scripts\python -m pytest`. They take two to three minutes. GitHub runs them on every pull request.
+
+## If something goes wrong
+
+The coach says what is wrong and what to do. Three things to know:
+
+| Problem | Help |
+|---|---|
+| The computer is slow after you stop | Ollama keeps the model in memory for about 5 minutes. `ollama stop qwen3.5:4b` frees it at once |
+| Mastery API still runs, because the coach was killed in Task Manager | The next start finds it and uses it. To stop it, use the command below |
+| You want to forget the waiting question | Delete `sessions.sqlite`. The answers already counted stay in Mastery API |
+
+```powershell
+Get-NetTCPConnection -LocalPort 8000 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }
+```
+
+## Tickets
+
+[GitHub Issues](https://github.com/kene-anyae/study-coach/issues)
