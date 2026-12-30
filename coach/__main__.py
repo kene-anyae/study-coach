@@ -15,7 +15,7 @@ try:
     from coach.notes import Notes, load_notes
     from coach.screen import Screen
     from coach.server import mastery_server
-    from coach.session import open_sessions, run_session
+    from coach.session import open_sessions, run_session, session_id
     from coach.state import Progress
     from exercises.status import EXERCISES, is_untouched
 except KeyboardInterrupt:
@@ -75,6 +75,10 @@ def run_coach(notes_path: Path, model_name: str) -> None:
         api = MasteryApi()
         with mastery_server(api, MASTERY_FOLDER, MASTERY_LOG, on_start=show_starting):
             progress, is_new = open_topic(api, notes)
+            if is_new:
+                # The student may have deleted mastery.db to start again from zero. A session from
+                # before that can ask about a heading that the notes no longer have.
+                saver.delete_thread(session_id(progress["topic"]))
             screen = Screen()
             show_start(notes, progress, is_new, screen)
             study(Nodes(notes, CoachModel(model_name), api), saver, progress["topic"], screen)
@@ -118,7 +122,11 @@ def study(nodes: Nodes, saver: BaseCheckpointSaver, topic: str, screen: Screen) 
         # need it.
         from exercises.ex4_build_graph import build_graph
 
-        is_mastered = run_session(build_graph(nodes, saver), topic, screen)
+        graph = build_graph(nodes, saver)
+        if graph.checkpointer is not saver:
+            # Without this check, run_session() could blame the session file for the mistake.
+            raise RuntimeError("The graph does not use the checkpointer that build_graph got.")
+        is_mastered = run_session(graph, topic, screen)
     except KeyboardInterrupt:  # Ctrl+C while the coach was working, not at a question
         is_mastered = False
     except CoachError:

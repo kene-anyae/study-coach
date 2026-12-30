@@ -131,6 +131,19 @@ def test_a_saved_session_continues(coach):
     assert "\nContinuing where you stopped.\n\n[Cells] What is a nucleus?\n" in out
 
 
+def test_a_topic_that_starts_again_from_zero_drops_the_old_session(coach, api, tmp_path):
+    """The student has deleted mastery.db, and has renamed the heading of the waiting question."""
+    coach()
+    api.topic = None
+    renamed = NOTES.replace("Biology", "BIOLOGY").replace("Cells", "The cell")
+    (tmp_path / "notes.md").write_text(renamed, encoding="utf-8")
+
+    exit_code, out, err = coach()
+    assert (exit_code, err) == (0, "")
+    assert out.startswith("Topic: BIOLOGY (new)\n")
+    assert "Continuing" not in out
+
+
 def test_the_topic_is_shown_as_it_was_first_created(coach, api):
     api.create_topic("BIOLOGY", ["cells", "plants"])
     out = coach()[1]
@@ -501,9 +514,10 @@ def graph_that_ends_at_once(nodes, checkpointer):
     [
         (raises(ValueError("Found edge ending at unknown node")), ValueError),
         (lambda nodes, checkpointer: None, AttributeError),
+        (lambda nodes, checkpointer: graph_with_one_question(nodes, None), RuntimeError),
         (graph_that_ends_at_once, RuntimeError),
     ],
-    ids=["an error", "nothing returned", "a graph that ends too early"],
+    ids=["an error", "nothing returned", "no checkpointer", "a graph that ends too early"],
 )
 def test_a_wrong_exercise_4_brings_the_hint(coach, tmp_path, monkeypatch, build_graph, error):
     monkeypatch.setattr("exercises.ex4_build_graph.build_graph", build_graph)

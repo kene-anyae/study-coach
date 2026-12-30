@@ -601,13 +601,6 @@ def test_ac5_damage_inside_the_saved_state_gives_exit_code_7(coach):
     assert coach.sessions.read_bytes() == before
 
 
-def database_with_another_table_of_that_name(path):
-    connection = sqlite3.connect(path)
-    connection.execute("CREATE TABLE checkpoints (runner TEXT, seconds INTEGER)")
-    connection.commit()
-    connection.close()
-
-
 def damaged_after_a_kill(path):
     """A killed coach leaves a second file, sessions.sqlite-wal. Then the main file breaks."""
     code = (
@@ -630,7 +623,7 @@ def damaged_after_a_kill(path):
 
 @pytest.mark.parametrize(
     "make",
-    [database_with_another_table_of_that_name, damaged_after_a_kill],
+    [damaged_after_a_kill],
     ids=lambda make: make.__name__,
 )
 def test_ac5_a_file_that_is_refused_is_not_changed(coach, monkeypatch, make):

@@ -169,7 +169,7 @@ Two copies of the coach cannot cause this, because only one can run at a time (s
 
 ## Sessions
 
-- **Identity.** A session belongs to a topic, not to a file: `thread_id = topic.casefold()`. Mastery API finds topics the same way.
+- **Identity.** A session belongs to a topic, not to a file: `thread_id = topic.casefold()`. Mastery API finds topics the same way. If the topic was only just created in Mastery API, a saved session of it is out of date, for example because the student has deleted `mastery.db` to start from zero. It could ask about a heading that no longer exists, so the coach drops it and starts a new one.
 - **Place.** One file, `sessions.sqlite`, in the project root, whatever the current directory is. The environment variable `COACH_SESSIONS` replaces the path if set and not empty, like `MASTERY_DB` in Mastery API.
 - **Content.** The state above, so it contains pieces of the notes and the student's answers. `*.sqlite` is git-ignored. A test with 10 categories grew by 15 MB per 100 questions.
 - **Clean up.** When the topic is mastered, `run_session` deletes its saved steps with `delete_thread`. The space is reused for the next topic. To erase everything, delete the file: only a waiting question is lost, because results live in Mastery API.
@@ -179,9 +179,9 @@ Two copies of the coach cannot cause this, because only one can run at a time (s
 ```python
 # how open_sessions takes the lock
 connection = sqlite3.connect(path, check_same_thread=False, timeout=1)
+saver = SqliteSaver(connection)
 connection.execute("PRAGMA locking_mode=EXCLUSIVE")
 ...                                    # the two checks below, before anything is written
-saver = SqliteSaver(connection)
 saver.setup()
 connection.execute("BEGIN EXCLUSIVE")   # fails with "database is locked" if another coach runs
 connection.execute("COMMIT")
@@ -190,7 +190,11 @@ connection.execute("COMMIT")
 Two checks come before anything is written, so a file that fails one of them stays exactly as it is:
 
 - **Damage.** `PRAGMA quick_check(1)` must answer `ok`.
-- **Another program's database**, for example Mastery API's, if `COACH_SESSIONS` points to it. The file may only have the tables that `SqliteSaver` creates, `checkpoints` and `writes`. This message does not advise deleting the file.
+- **Another program's database**, for example Mastery API's, if `COACH_SESSIONS` points to it. The file may only have the tables that `SqliteSaver` creates, `checkpoints` and `writes`. This message does not advise deleting the file. A foreign table that is also called `checkpoints` is not noticed. Looking at its columns too could refuse our own file if the coach was killed while creating it.
+
+A killed program can leave its newest changes in a second file, `sessions.sqlite-wal`. SQLite would move them into the first one when it is closed. If the coach cannot use the file, it prevents that.
+
+**Damage inside the saved state.** `quick_check` does not look into what LangGraph has saved. So any error while `run_session` reads the saved session also means that the file is damaged: exit code 7, and the file stays as it is. No node runs at that moment, so the error cannot come from exercises 1 to 3. A wrong exercise 4 could cause one, so `study()` first checks that the graph uses the given checkpointer. Damage that still looks like a valid state can only show later, as an error with exit code 1. Its hint says to delete the session file.
 
 The error for a second coach has `sqlite_errorname == "SQLITE_BUSY"`. Any other `sqlite3.Error` here means that the file cannot be used. An `sqlite3.Error` during the session, for example because the disk is full, also ends the coach with exit code 7 and the path of the file.
 
@@ -255,7 +259,7 @@ All problems are found before anything is created in Mastery API, because a topi
 `open_topic` runs at every start, before the session continues. Names are compared trimmed and with `casefold()`. The order of categories does not matter.
 
 1. `GET /progress?topic=<name>`.
-2. **404 `topic_not_found`**: `POST /topics` with all categories, then `GET /progress` again.
+2. **404 `topic_not_found`**: `POST /topics` with all categories, then `GET /progress` again. A saved session of this topic is dropped, see [Sessions](#sessions).
 3. **200, same categories**: continue with the existing results. The screen shows names as first created.
 4. **200, different categories**: stop with exit code 3 and change nothing, neither in the API nor in the session:
 

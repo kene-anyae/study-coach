@@ -8,7 +8,7 @@ from typing import Any
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph.state import CompiledStateGraph
-from langgraph.types import Command
+from langgraph.types import Command, StateSnapshot
 
 from coach.errors import SessionError
 from coach.nodes import find_category
@@ -25,9 +25,13 @@ def open_sessions(path: Path) -> Iterator[SqliteSaver]:
         # check_same_thread=False, because LangGraph saves from other threads. Its saver has a
         # lock, so that they take turns.
         with closing(sqlite3.connect(path, check_same_thread=False, timeout=1)) as connection:
-            saver = lock_sessions(connection, path)
+            saver = SqliteSaver(connection)
             try:
+                lock_sessions(saver, path)
                 yield saver
+            except (sqlite3.Error, SessionError):
+                keep_unchanged(connection, path)
+                raise
             finally:
                 # After Ctrl+C, a thread may still be saving. Python crashes if the connection is
                 # closed under it, so wait until it is our turn.
@@ -38,8 +42,9 @@ def open_sessions(path: Path) -> Iterator[SqliteSaver]:
         raise session_error(path, error) from error
 
 
-def lock_sessions(connection: sqlite3.Connection, path: Path) -> SqliteSaver:
+def lock_sessions(saver: SqliteSaver, path: Path) -> None:
     """Check and lock the file. Raise an error if it is damaged, already locked or not ours."""
+    connection = saver.conn
     # Windows releases this lock when the program ends, even if it is killed.
     connection.execute("PRAGMA locking_mode=EXCLUSIVE")
 
@@ -49,31 +54,33 @@ def lock_sessions(connection: sqlite3.Connection, path: Path) -> SqliteSaver:
         raise sqlite3.DatabaseError(first_problem)
     refuse_other_programs(connection, path)
 
-    saver = SqliteSaver(connection)
     saver.setup()
     # SQLite takes the lock with the first write, so start one now.
     connection.execute("BEGIN EXCLUSIVE")
     connection.execute("COMMIT")
-    return saver
 
 
 def refuse_other_programs(connection: sqlite3.Connection, path: Path) -> None:
     """Raise SessionError if this is the database of another program, such as Mastery API."""
     tables = connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
     other_tables = {name for [name] in tables} - OUR_TABLES
-    if not other_tables:
-        return
+    if other_tables:
+        raise SessionError(
+            f"The file {path} belongs to another program, because it has the table "
+            f'"{min(other_tables)}". The coach has not changed it.\n'
+            "Set the environment variable COACH_SESSIONS to another path, or remove the variable."
+        )
 
-    # A program that was killed can leave its newest changes in a second file. SQLite would move
-    # them into the first one when we close it, but it is not our file.
+
+def keep_unchanged(connection: sqlite3.Connection, path: Path) -> None:
+    """Make sure that closing the file does not change it, because we cannot use it.
+
+    A program that was killed can leave its newest changes in a second file. SQLite would move
+    them into the first one when we close it.
+    """
     newest_changes = Path(f"{path}-wal")
     if newest_changes.exists() and newest_changes.stat().st_size > 0:
         connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE)
-    raise SessionError(
-        f"The file {path} belongs to another program, because it has the table "
-        f'"{min(other_tables)}". The coach has not changed it.\n'
-        "Set the environment variable COACH_SESSIONS to another path, or remove the variable."
-    )
 
 
 def session_error(path: Path, error: sqlite3.Error) -> SessionError:
@@ -89,17 +96,39 @@ def session_error(path: Path, error: sqlite3.Error) -> SessionError:
     )
 
 
+def session_id(topic: str) -> str:
+    """Return the name under which the session of this topic is saved.
+
+    Mastery API ignores case in names too, so "BIOLOGY" and "Biology" are the same topic.
+    """
+    return topic.casefold()
+
+
+def read_saved_session(
+    graph: CompiledStateGraph, config: dict
+) -> tuple[StateSnapshot, dict | None]:
+    """Return what is saved, and what the graph is waiting for (None if it is not waiting).
+
+    SQLite does not look into what LangGraph has saved, so damage there shows only now. No step
+    of the graph runs here, so an error comes from the file and not from an exercise.
+    """
+    try:
+        saved = graph.get_state(config)
+        pause = saved.interrupts[0].value if saved.interrupts else None
+    except Exception as error:
+        # open_sessions() adds the path and what the student can do.
+        raise sqlite3.DatabaseError(f"the saved session cannot be read ({error!r})") from error
+    return saved, pause
+
+
 def run_session(graph: CompiledStateGraph, topic: str, screen: Screen) -> bool:
     """Ask questions until the topic is mastered (True) or the student stops (False)."""
-    # A session belongs to a topic. Mastery API ignores case in names too.
-    thread_id = topic.casefold()
-    config = {"configurable": {"thread_id": thread_id}}
+    config = {"configurable": {"thread_id": session_id(topic)}}
 
-    saved = graph.get_state(config)
+    saved, pause = read_saved_session(graph, config)
     state = dict(saved.values)  # our own copy, so we can show each step as soon as it finishes
     if saved.interrupts:
         screen.show_continuing()
-        pause = saved.interrupts[0].value
     elif saved.values and saved.tasks:
         # The program stopped while it was working. "tasks" also has a step that finished just
         # before that. "next" does not, and we would lose what the step returned.
@@ -131,7 +160,7 @@ def run_session(graph: CompiledStateGraph, topic: str, screen: Screen) -> bool:
             "right yet. To find it, run: .venv\\Scripts\\python -m exercises"
         )
     screen.show_mastered(state["progress"])
-    graph.checkpointer.delete_thread(thread_id)
+    graph.checkpointer.delete_thread(session_id(topic))
     return True
 
 

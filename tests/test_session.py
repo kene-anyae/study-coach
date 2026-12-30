@@ -140,6 +140,36 @@ def test_changes_that_another_program_has_not_moved_into_its_file_yet(tmp_path, 
     assert (path.read_bytes(), wal.read_bytes()) == before
 
 
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "UPDATE checkpoints SET checkpoint = zeroblob(100)",
+        "UPDATE checkpoints SET metadata = zeroblob(100)",
+        "UPDATE writes SET value = zeroblob(100)",
+    ],
+    ids=["state", "metadata", "waiting question"],
+)
+def test_damage_inside_a_saved_session_is_reported_and_not_changed(path, damage):
+    """SQLite does not look into what LangGraph has saved, so it does not notice this damage."""
+    with open_sessions(path) as saver:
+        run(quiz_graph(saver), "/quit")
+
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(damage)
+        connection.commit()
+        # What a killed coach leaves behind: its newest changes wait in a second file.
+        wal = path.with_name(path.name + "-wal")
+        before = path.read_bytes(), wal.read_bytes()
+    path.write_bytes(before[0])
+    wal.write_bytes(before[1])
+
+    with pytest.raises(SessionError) as caught:
+        with open_sessions(path) as saver:
+            run(quiz_graph(saver))
+    assert str(path) in str(caught.value)
+    assert (path.read_bytes(), wal.read_bytes()) == before
+
+
 def test_paths_that_cannot_be_used(tmp_path, path):
     assert str(tmp_path) in session_error(tmp_path)  # a folder
     missing = tmp_path / "missing" / "sessions.sqlite"
