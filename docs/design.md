@@ -540,6 +540,7 @@ Imports the student needs are already at the top of the file. Each exercise has 
 | Not started | `Exercise 1 is not started. Read exercises\ex1_lesson.md, then edit exercises\ex1_pick_category.py.` | 1 |
 | Tests fail, or the file has a syntax error | pytest's output, then `Exercise 1 is not finished yet. Start with the first failure above.` | 1 |
 | Tests pass | `Exercise 1 passed.` and the next lesson to read | 0 |
+| Ctrl+C while the tests run, for example because of an endless loop | One or two lines: which exercise was running, its file, and that a loop that never ends is a possible reason. No traceback | 1 |
 | Exercise 4, while 1, 2 or 3 does not pass | `Exercise 4 needs exercises 1 to 3. Exercise 2 does not pass yet.` | 1 |
 | Check all | One line each: `passed`, `not finished` or `not started` | 0 only if all four passed |
 | Any other number or word | argparse's usage text | 2 |
@@ -548,7 +549,7 @@ Imports the student needs are already at the top of the file. Each exercise has 
 
 ### Why `main` is green, but never by hiding a failure
 
-An exercise is **not started** only while every function it asks for still contains nothing but its docstring and the `raise ExerciseNotDone(...)` line. `is_untouched` finds this out by reading the file with Python's `ast` module, without running it. Comments do not count as a start.
+An exercise is **not started** only while every function it asks for still contains nothing but its docstring and the `raise ExerciseNotDone(...)` line. `is_untouched` finds this out by reading the file with Python's `ast` module, without running it. Comments do not count as a start. Neither does a change to the `import` lines, to the brackets after a function's name or to the type after `->`, because it does nothing until a function is written. A wrong import or default value is found as soon as the first `raise` line is deleted. A wrong type may be found only in exercise 4, when a graph is built.
 
 | State of the file | `python -m pytest` (also on GitHub) | `python -m exercises N` |
 |---|---|---|
