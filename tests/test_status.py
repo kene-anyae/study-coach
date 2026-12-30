@@ -391,7 +391,7 @@ main(["2"])
 
 
 def test_ctrl_c_stops_pytest_even_if_the_check_command_is_ended_at_once(tmp_path):
-    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS)
+    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS, NOT_STARTED_4)
 
     # This returns only when pytest has ended too, because both write to the same output.
     exit_code, output = run_python(project, CTRL_C_AND_ENDED_AT_ONCE, option="-c")
@@ -473,7 +473,7 @@ def code_blocks(number, language=""):
 def test_lesson_4_shows_what_its_examples_really_print(tmp_path):
     plant = code_blocks(4, "python")[0]
     cinema = code_blocks(3, "python")[0]
-    plant_output, unknown_node, cinema_output, no_checkpointer = code_blocks(4)[:4]
+    plant_output, unknown_node, no_start, cinema_output, no_checkpointer = code_blocks(4)[:5]
 
     def run(code):
         return run_python(tmp_path, code, option="-c")
@@ -483,6 +483,10 @@ def test_lesson_4_shows_what_its_examples_really_print(tmp_path):
     exit_code, output = run(plant.replace('("water", "measure")', '("water", "mesure")'))
     assert exit_code == 1
     assert output.endswith(unknown_node)
+    # The arrow from START is forgotten
+    exit_code, output = run(plant.replace('builder.add_edge(START, "measure")\n', ""))
+    assert exit_code == 1
+    assert output.endswith(no_start)
     # The example of lesson 3 without a checkpointer
     exit_code, output = run(cinema.replace("checkpointer=InMemorySaver()", ""))
     assert exit_code == 1

@@ -8,6 +8,8 @@ import sqlite3
 import stat
 import threading
 import time
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
@@ -95,6 +97,49 @@ def test_a_broken_file_is_reported_and_not_changed(path, damage):
     assert os.listdir(path.parent) == [path.name]  # no second file is left beside it
 
 
+TABLE_OF_MASTERY_API = "CREATE TABLE topics (id INTEGER PRIMARY KEY, name TEXT)"
+
+
+@pytest.mark.parametrize("journal_mode", ["DELETE", "WAL"])  # two ways in which programs save
+@pytest.mark.parametrize("has_our_tables", [False, True], ids=["only theirs", "ours too"])
+def test_the_database_of_another_program_is_not_changed(path, journal_mode, has_our_tables):
+    if has_our_tables:
+        good_file(path)
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(f"PRAGMA journal_mode={journal_mode}")
+        connection.execute(TABLE_OF_MASTERY_API)
+    before = path.read_bytes()
+
+    message = session_error(path)
+
+    assert str(path) in message
+    assert "topics" in message
+    assert "COACH_SESSIONS" in message
+    assert "delete" not in message  # it could be the only place where the results are
+    assert path.read_bytes() == before
+    assert os.listdir(path.parent) == [path.name]
+
+
+def test_changes_that_another_program_has_not_moved_into_its_file_yet(tmp_path, path):
+    """In WAL mode, new data waits in a second file. If a program is killed, it is still there.
+
+    SQLite usually moves it into the first file when that is closed. We must not even do that.
+    """
+    running = tmp_path / "running.sqlite"
+    with closing(sqlite3.connect(running)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute(TABLE_OF_MASTERY_API)
+        # What a killed program leaves behind
+        wal = path.with_name(path.name + "-wal")
+        path.write_bytes(running.read_bytes())
+        wal.write_bytes(Path(f"{running}-wal").read_bytes())
+    before = path.read_bytes(), wal.read_bytes()
+
+    assert "topics" in session_error(path)
+
+    assert (path.read_bytes(), wal.read_bytes()) == before
+
+
 def test_paths_that_cannot_be_used(tmp_path, path):
     assert str(tmp_path) in session_error(tmp_path)  # a folder
     missing = tmp_path / "missing" / "sessions.sqlite"
@@ -140,6 +185,7 @@ def test_the_file_is_not_closed_while_a_thread_still_saves(path):
 
 QUESTION = {"kind": "question", "category": "Cells", "question": "What is a nucleus?"}
 GRADE = {"kind": "grade", "correct": False, "explanation": "Your notes say more."}
+SAVED_ANSWER = "the control center"
 
 
 def results(mastered):
@@ -157,7 +203,9 @@ def quiz_graph(saver, replies=None, first_step=lambda: None, last_step=lambda: N
 
     def first(state):
         first_step()
-        return {"excerpt": STARTED}
+        # In the real graph, other steps save these before the grade is shown.
+        saved = {"category": "Cells", "question": "What is a nucleus?", "answer": SAVED_ANSWER}
+        return {"excerpt": STARTED, **saved}
 
     def quiz(state):
         both = [interrupt(QUESTION), interrupt(GRADE)]
@@ -223,7 +271,10 @@ def test_the_same_question_and_grade_are_shown_after_stopping(path, stop):
 
     is_mastered, screen = run_again("s")
     assert is_mastered is True
-    assert screen[:5] == ["", CONTINUING, "", "The coach says: NOT CORRECT", "Your notes say more."]
+    # Without the question and the answer, the student could not decide between s and f.
+    assert screen[:4] == ["", CONTINUING, "", "[Cells] What is a nucleus?"]
+    assert screen[4:6] == [f"Your answer: {SAVED_ANSWER}", ""]
+    assert screen[6:8] == ["The coach says: NOT CORRECT", "Your notes say more."]
     assert replies == ["the control center", "keep"]
 
 
@@ -258,6 +309,36 @@ def test_a_step_that_was_stopped_runs_again(error):
     assert is_mastered is True
     assert screen[:2] == ["", CONTINUING]
     assert replies == ["the control center", "keep"]
+
+
+@pytest.mark.parametrize(
+    "step, lines",
+    [
+        ("write_question", ["", "Writing a question about Cells..."]),
+        ("grade_answer", ["Grading..."]),
+        ("save_answer", []),  # this one is quick
+    ],
+)
+def test_a_long_step_that_runs_again_says_what_it_does(step, lines):
+    stop_once = fail_once(KeyboardInterrupt())
+
+    def stopped_step(state):
+        stop_once()
+        return {"progress": results(mastered=True)}
+
+    graph = (
+        StateGraph(CoachState)
+        .add_sequence([("first", lambda state: {"category": "Cells"}), (step, stopped_step)])
+        .add_edge(START, "first")
+        .add_edge(step, END)
+        .compile(checkpointer=InMemorySaver())
+    )
+    with pytest.raises(KeyboardInterrupt):
+        run(graph)
+
+    screen = run(graph)[1]
+    assert screen[: 2 + len(lines)] == ["", CONTINUING, *lines]
+    assert screen[2 + len(lines) :][:2] == ["", "  Category   Correct  Answered  Score"]
 
 
 def test_a_stop_in_the_very_first_step_starts_from_the_beginning():

@@ -113,18 +113,44 @@ def show_start(notes: Notes, progress: Progress, is_new: bool, screen: Screen) -
 
 def study(nodes: Nodes, saver: BaseCheckpointSaver, topic: str, screen: Screen) -> None:
     """Connect the graph and run the session."""
-    # Imported here and not at the top, so a mistake in an exercise breaks only the tests that
-    # need it.
-    from exercises.ex4_build_graph import build_graph
-
-    graph = build_graph(nodes, saver)
     try:
-        is_mastered = run_session(graph, topic, screen)
+        # Imported here and not at the top, so a mistake in an exercise breaks only the tests that
+        # need it.
+        from exercises.ex4_build_graph import build_graph
+
+        is_mastered = run_session(build_graph(nodes, saver), topic, screen)
     except KeyboardInterrupt:  # Ctrl+C while the coach was working, not at a question
         is_mastered = False
+    except CoachError:
+        raise  # main() shows its message, which already says what to do
+    except Exception as error:
+        error.add_note(exercise_hint())  # Python shows it below the traceback
+        raise
     if not is_mastered:
         print("Stopped. Your place is saved. Run the same command to continue.")
 
 
+def exercise_hint() -> str:
+    """Say what the student can do if a mistake in an exercise has caused an error.
+
+    What a wrong exercise returned is saved, and the next start goes on from there. So the error
+    can stay after the exercise is corrected, until the session file is deleted.
+    """
+    return (
+        "This can come from a mistake in an exercise. To find it, run:\n"
+        "  .venv\\Scripts\\python -m exercises\n"
+        "If all of them pass and this error stays, delete the session file:\n"
+        f"  {session_path()}\n"
+        "You only lose the waiting question, not the answers that are already counted."
+    )
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    exit_code = main()
+    # Not sys.exit(), because Python then waits for every thread. If Ctrl+C comes while LangGraph
+    # starts one, nobody tells that thread to end, and the program would never end either.
+    # os._exit() does not wait, but it does not write out what is still in memory, so flush first.
+    # A bug does not get here: Python shows its traceback and ends with exit code 1.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(exit_code)

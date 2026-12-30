@@ -14,6 +14,9 @@ from coach.errors import SessionError
 from coach.nodes import find_category
 from coach.screen import Screen
 
+# What SqliteSaver creates. A file with any other table belongs to another program.
+OUR_TABLES = {"checkpoints", "writes"}
+
 
 @contextmanager
 def open_sessions(path: Path) -> Iterator[SqliteSaver]:
@@ -22,7 +25,7 @@ def open_sessions(path: Path) -> Iterator[SqliteSaver]:
         # check_same_thread=False, because LangGraph saves from other threads. Its saver has a
         # lock, so that they take turns.
         with closing(sqlite3.connect(path, check_same_thread=False, timeout=1)) as connection:
-            saver = lock_sessions(connection)
+            saver = lock_sessions(connection, path)
             try:
                 yield saver
             finally:
@@ -35,15 +38,16 @@ def open_sessions(path: Path) -> Iterator[SqliteSaver]:
         raise session_error(path, error) from error
 
 
-def lock_sessions(connection: sqlite3.Connection) -> SqliteSaver:
-    """Check and lock the file. Raise sqlite3.Error if it is damaged or already locked."""
+def lock_sessions(connection: sqlite3.Connection, path: Path) -> SqliteSaver:
+    """Check and lock the file. Raise an error if it is damaged, already locked or not ours."""
     # Windows releases this lock when the program ends, even if it is killed.
     connection.execute("PRAGMA locking_mode=EXCLUSIVE")
 
-    # Before anything is written, because a damaged file must stay as it is.
+    # Before anything is written, because a file that we cannot use must stay as it is.
     [first_problem] = connection.execute("PRAGMA quick_check(1)").fetchone()
     if first_problem != "ok":
         raise sqlite3.DatabaseError(first_problem)
+    refuse_other_programs(connection, path)
 
     saver = SqliteSaver(connection)
     saver.setup()
@@ -51,6 +55,25 @@ def lock_sessions(connection: sqlite3.Connection) -> SqliteSaver:
     connection.execute("BEGIN EXCLUSIVE")
     connection.execute("COMMIT")
     return saver
+
+
+def refuse_other_programs(connection: sqlite3.Connection, path: Path) -> None:
+    """Raise SessionError if this is the database of another program, such as Mastery API."""
+    tables = connection.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")
+    other_tables = {name for [name] in tables} - OUR_TABLES
+    if not other_tables:
+        return
+
+    # A program that was killed can leave its newest changes in a second file. SQLite would move
+    # them into the first one when we close it, but it is not our file.
+    newest_changes = Path(f"{path}-wal")
+    if newest_changes.exists() and newest_changes.stat().st_size > 0:
+        connection.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE)
+    raise SessionError(
+        f"The file {path} belongs to another program, because it has the table "
+        f'"{min(other_tables)}". The coach has not changed it.\n'
+        "Set the environment variable COACH_SESSIONS to another path, or remove the variable."
+    )
 
 
 def session_error(path: Path, error: sqlite3.Error) -> SessionError:
@@ -81,11 +104,22 @@ def run_session(graph: CompiledStateGraph, topic: str, screen: Screen) -> bool:
         # The program stopped while it was working. "tasks" also has a step that finished just
         # before that. "next" does not, and we would lose what the step returned.
         screen.show_continuing()
+        if "write_question" in saved.next:
+            screen.show_writing(state["category"])
+        elif "grade_answer" in saved.next:
+            screen.show_grading()
         pause = run_until_pause(graph, config, None, state, screen)  # None means "carry on"
     else:
         pause = run_until_pause(graph, config, {"topic": topic}, state, screen)
 
+    question_was_shown = False
     while pause is not None:
+        if pause["kind"] == "question":
+            question_was_shown = True
+        elif not question_was_shown:
+            # The question was answered before the restart. Without it, the student could not
+            # decide whether the grade is right.
+            screen.show_answered(state["category"], state["question"], state["answer"])
         reply = get_reply(pause, screen)
         if reply is None:
             return False

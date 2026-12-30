@@ -97,7 +97,13 @@ Three things are worth a second look:
 ValueError: Found edge ending at unknown node `mesure`
 ```
 
-It does not find an arrow that you forgot, or one that leads to the wrong node. It cannot know what you wanted. The tests of this exercise do.
+It also notices if no arrow comes from `START`, because the graph could not begin:
+
+```
+ValueError: Graph must have an entrypoint: add at least one edge from START to another node
+```
+
+It does not find any other arrow that you forgot, or one that leads to the wrong node. It cannot know what you wanted. The tests of this exercise do.
 
 ### The mistake without a message
 

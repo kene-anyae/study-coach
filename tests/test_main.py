@@ -4,8 +4,10 @@ A small graph stands in for exercise 4, so these tests also run while the exerci
 """
 
 import io
+import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import httpx
@@ -347,6 +349,18 @@ def test_a_broken_session_file(coach, steps, tmp_path):
     assert path.read_text() == "These are my notes, not a database."
 
 
+def test_the_database_of_another_program(coach, steps, tmp_path):
+    path = tmp_path / "sessions.sqlite"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE topics (name TEXT)")
+    before = path.read_bytes()
+    exit_code, out, err = coach()
+    assert (exit_code, out) == (7, "")
+    assert str(path) in err
+    assert steps == ["exercise"] * 4
+    assert path.read_bytes() == before
+
+
 @pytest.mark.parametrize(
     "is_installed, reply, model, words",
     [
@@ -418,6 +432,93 @@ def test_a_bug_shows_where_it_happened(coach, monkeypatch):
         coach()
 
 
+# A mistake in an exercise
+
+
+def graph_with_exercise_1(pick_category):
+    """Stands in for build_graph, but runs a function for exercise 1 and then asks a question."""
+
+    def build(nodes, checkpointer):
+        steps = [
+            ("look", nodes.check_progress),
+            ("pick_category", pick_category),
+            ("write_question", nodes.write_question),
+            ("ask", lambda state: interrupt(QUESTION)),
+        ]
+        return (
+            StateGraph(CoachState)
+            .add_sequence(steps)
+            .add_edge(START, "look")
+            .add_edge("ask", END)
+            .compile(checkpointer=checkpointer)
+        )
+
+    return build
+
+
+def check_hint(error, tmp_path):
+    """Check that the traceback ends with what the student can do, and says it only once."""
+    [hint] = [note for note in error.__notes__ if "exercise" in note]
+    assert error.__notes__[-1] == hint
+    assert ".venv\\Scripts\\python -m exercises\n" in hint
+    assert f"delete the session file:\n  {tmp_path / 'sessions.sqlite'}\n" in hint
+
+
+def test_a_corrected_exercise_fails_until_the_session_file_is_deleted(
+    coach, tmp_path, monkeypatch
+):
+    def start_with(pick_category):
+        build = graph_with_exercise_1(pick_category)
+        monkeypatch.setattr("exercises.ex4_build_graph.build_graph", build)
+        return coach()
+
+    with pytest.raises(KeyError, match="category"):
+        start_with(lambda state: None)  # the student forgot "return"
+
+    # Exercise 1 is corrected, but its wrong result is saved, and the coach goes on after it.
+    with pytest.raises(KeyError, match="category") as caught:
+        start_with(lambda state: {"category": "Cells"})
+    check_hint(caught.value, tmp_path)
+
+    (tmp_path / "sessions.sqlite").unlink()  # this is what the hint says
+    exit_code, out, err = start_with(lambda state: {"category": "Cells"})
+    assert (exit_code, err) == (0, "")
+    assert out.endswith("[Cells] What is a nucleus?\nYour answer (/quit to stop): " + STOPPED)
+
+
+def graph_that_ends_at_once(nodes, checkpointer):
+    return (
+        StateGraph(CoachState)
+        .add_node("look", nodes.check_progress)
+        .add_edge(START, "look")
+        .add_edge("look", END)
+        .compile(checkpointer=checkpointer)
+    )
+
+
+@pytest.mark.parametrize(
+    "build_graph, error",
+    [
+        (raises(ValueError("Found edge ending at unknown node")), ValueError),
+        (lambda nodes, checkpointer: None, AttributeError),
+        (graph_that_ends_at_once, RuntimeError),
+    ],
+    ids=["an error", "nothing returned", "a graph that ends too early"],
+)
+def test_a_wrong_exercise_4_brings_the_hint(coach, tmp_path, monkeypatch, build_graph, error):
+    monkeypatch.setattr("exercises.ex4_build_graph.build_graph", build_graph)
+    with pytest.raises(error) as caught:
+        coach()
+    check_hint(caught.value, tmp_path)
+
+
+def test_an_exercise_that_cannot_be_imported_brings_the_hint(coach, tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "exercises.ex4_build_graph", None)
+    with pytest.raises(ImportError) as caught:
+        coach()
+    check_hint(caught.value, tmp_path)
+
+
 # Ctrl+C. The two prompts are in test_screen.py.
 
 
@@ -454,6 +555,65 @@ def test_ctrl_c_while_the_packages_are_loading():
         [sys.executable, "-c", CTRL_C_DURING_IMPORT], cwd=PROJECT, capture_output=True, text=True
     )
     assert (result.returncode, result.stdout, result.stderr) == (0, "Stopped.\n", "")
+
+
+# If Ctrl+C comes while LangGraph starts a thread, nobody tells that thread to end. Python would
+# wait for it forever. Here it ends by itself after a minute, so a failed test leaves nothing behind.
+# The first check of main() stands in for the moment, because the rest needs Ollama.
+END_WITH_A_WAITING_THREAD = """
+import runpy, threading
+from coach.errors import ExerciseError
+from exercises import status
+
+def first_check(number):
+    threading.Thread(target=threading.Event().wait, args=[60]).start()
+    raise {error}
+
+status.is_untouched = first_check
+runpy.run_module("coach", run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize(
+    "error, exit_code, out, err",
+    [
+        ("KeyboardInterrupt", 0, "Stopped.\n", ""),
+        ("ExerciseError('Not started')", 4, "", "Error: Not started\n"),
+    ],
+    ids=["Ctrl+C", "an expected error"],
+)
+def test_the_program_ends_although_a_thread_still_waits(error, exit_code, out, err):
+    code = END_WITH_A_WAITING_THREAD.replace("{error}", error)
+    result = subprocess.run(
+        [sys.executable, "-c", code, "notes.md"],
+        cwd=PROJECT,
+        capture_output=True,
+        text=True,
+        timeout=40,
+    )
+    assert (result.returncode, result.stdout, result.stderr) == (exit_code, out, err)
+
+
+BUG = """
+import runpy
+from exercises import status
+
+def first_check(number):
+    print("This is still shown.")
+    raise ZeroDivisionError
+
+status.is_untouched = first_check
+runpy.run_module("coach", run_name="__main__")
+"""
+
+
+def test_a_bug_in_the_real_program_shows_a_traceback():
+    result = subprocess.run(
+        [sys.executable, "-c", BUG, "notes.md"], cwd=PROJECT, capture_output=True, text=True
+    )
+    assert (result.returncode, result.stdout) == (1, "This is still shown.\n")
+    assert result.stderr.startswith("Traceback (most recent call last):\n")
+    assert result.stderr.endswith("\nZeroDivisionError\n")
 
 
 def test_the_real_program_with_the_real_exercises():

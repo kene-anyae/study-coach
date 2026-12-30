@@ -65,12 +65,23 @@ class Screen:
     def show_continuing(self) -> None:
         self._write("\nContinuing where you stopped.")
 
+    def show_answered(self, category: str, question: str, answer: str) -> None:
+        """Show a question again that the student has already answered."""
+        self._write(f"\n[{category}] {question}")
+        self._write(f"Your answer: {answer}")
+
     def show_step(self, node: str, state: CoachState) -> None:
         """Say what happens next, if the step that just finished is followed by a long wait."""
         if node == "pick_category":
-            self._write(f"\nWriting a question about {state['category']}...")
+            self.show_writing(state["category"])
         elif node == "ask_student":
-            self._write("Grading...")
+            self.show_grading()
+
+    def show_writing(self, category: str) -> None:
+        self._write(f"\nWriting a question about {category}...")
+
+    def show_grading(self) -> None:
+        self._write("Grading...")
 
     def show_saved(self, correct: bool, category: CategoryProgress) -> None:
         """Confirm a saved answer, with the newest count of its category."""

@@ -54,6 +54,11 @@ def path(tmp_path):
 # From the first question to mastery
 
 
+# With right exercises, the coach asks 70 questions. With a wrong one it may never stop, and then
+# this test would run forever.
+MOST_QUESTIONS = 100
+
+
 class ForgetfulStudent(FakeStudent):
     """Does not know every third answer, flips every fourth grade, and notes what was confirmed."""
 
@@ -66,6 +71,12 @@ class ForgetfulStudent(FakeStudent):
         is_early = self.questions < 12  # later, only right answers, or mastery takes very long
         if "Your answer" in prompt:
             self.questions += 1
+            if self.questions > MOST_QUESTIONS:
+                pytest.fail(
+                    f"The coach still asks after {MOST_QUESTIONS} answers. That is more than enough "
+                    "to master the topic.\nTo find out which exercise is not right yet, run: "
+                    ".venv\\Scripts\\python -m exercises"
+                )
             line = "I don't know" if is_early and self.questions % 3 == 0 else "right"
         else:
             line = "f" if is_early and self.questions % 4 == 0 else "s"
@@ -162,7 +173,8 @@ def test_stopping_at_both_prompts(path, stop):
 
     student = FakeStudent("f", "/quit")
     assert run(path, student, api) is False
-    assert student.screen[:5] == ["", CONTINUING, *grade]
+    assert student.screen[:4] == ["", CONTINUING, "", question]
+    assert student.screen[4:8] == ["Your answer: wrong", *grade]
     assert "Saved as correct. Cells: 1 of 1 correct." in student.screen
     assert api.answers == [("Cells", True)]
 
@@ -259,22 +271,31 @@ def test_a_kill_between_any_two_writes(tmp_path, monkeypatch):
         api, student = one_category_api(answers), CarefulStudent()
         run(copy / "sessions.sqlite", student, api)
         check_nothing_was_lost(api, student_before, student)
+        check_grades_come_with_their_question(student.screen)
+
+
+def check_grades_come_with_their_question(screen):
+    """Without the question on the screen, the student could not decide between s and f."""
+    kinds = ["[Cells] Question 1", "Your answer", "The coach says"]
+    shown = [kind for line in screen for kind in kinds if line.startswith(kind)]
+    if "The coach says" in shown:  # otherwise the grade was confirmed before the stop
+        assert shown[:3] == kinds
 
 
 # The rows of "What happens if the program is killed" in docs/design.md, in a real process. After
 # each: what the next start shows first. "During the POST, and it never took effect" is the same
 # as "before the POST", because the coach never learns the difference.
 SAME_QUESTION = "[Cells] Question 1 about Cells?"
-SAME_GRADE = "The coach says: CORRECT"
+SAME_GRADE = [SAME_QUESTION, "Your answer: right", "The coach says: CORRECT"]
 SAVED = "Saved as not correct. Cells: 0 of 1 correct."
 KILLED = {
-    "question on screen": SAME_QUESTION,
-    "answer typed, but not saved": SAME_QUESTION,
-    "grading": SAME_GRADE,
+    "question on screen": [SAME_QUESTION],
+    "answer typed, but not saved": [SAME_QUESTION],
+    "grading": ["Grading...", *SAME_GRADE],
     "grade on screen": SAME_GRADE,
-    "before the POST": SAVED,
-    "POST finished, but no reply yet": SAVED,
-    "after the POST": SAVED,
+    "before the POST": [SAVED],
+    "POST finished, but no reply yet": [SAVED],
+    "after the POST": [SAVED],
 }
 
 
@@ -312,5 +333,6 @@ def test_a_killed_process_saves_the_answer_exactly_once(killed_and_restarted, mo
     exit_code, output = restarted
     assert exit_code == 0, output
     lines = [line for line in output.splitlines() if line]
-    assert lines[:2] == [CONTINUING, KILLED[moment]]
+    expected = [CONTINUING, *KILLED[moment]]
+    assert lines[: len(expected)] == expected
     assert json.loads((folder / "answers.json").read_text()) == [["Cells", False]]
