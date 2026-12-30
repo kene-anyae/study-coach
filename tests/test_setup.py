@@ -1,4 +1,4 @@
-"""Tests of the project itself: error codes, tracing, and the files Git must ignore."""
+"""Tests of the project itself: error codes, settings, and the files Git must ignore."""
 
 import os
 import subprocess
@@ -35,6 +35,23 @@ from langsmith.utils import tracing_is_enabled
 print(tracing_is_enabled(), CallbackManager.configure().handlers)
 """
 
+# Each of these stops "import ollama" with an error, except the last, which does no harm there.
+WRONG_SETTINGS = {
+    "OLLAMA_HOST": "http://localhost:abc",
+    "HTTP_PROXY": "socks5://127.0.0.1:1080",
+    "HTTPS_PROXY": "socks5://127.0.0.1:1080",
+    "ALL_PROXY": "socks5://127.0.0.1:1080",
+    "SSL_CERT_FILE": "C:/missing.pem",
+    "SSL_CERT_DIR": "C:/missing",
+}
+
+# Prints the settings from the command line that are still there after the import.
+CHECK_SETTINGS = """
+import os, sys
+import coach.model
+print([name for name in sys.argv[1:] if name in os.environ])
+"""
+
 
 @pytest.mark.parametrize(
     "error_class, exit_code",
@@ -63,6 +80,18 @@ def test_importing_coach_switches_tracing_off():
         text=True,
     )
     assert result.stdout.strip() == "False []", result.stderr
+
+
+def test_wrong_network_settings_do_not_stop_the_import():
+    # A new process, because this one has already imported coach.model.
+    result = subprocess.run(
+        [sys.executable, "-c", CHECK_SETTINGS, *WRONG_SETTINGS],
+        cwd=PROJECT,
+        env=os.environ | WRONG_SETTINGS,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.strip() == "[]", result.stderr
 
 
 @pytest.mark.parametrize(

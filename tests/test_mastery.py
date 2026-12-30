@@ -92,6 +92,7 @@ def test_get_progress_sends_the_request_in_the_contract(name):
     assert str(request.url).startswith("http://127.0.0.1:8000/progress?topic=")
     # parse_qs decodes the address in the same way as Mastery API.
     assert parse_qs(request.url.query.decode("ascii")) == {"topic": [name]}
+    assert request.extensions["timeout"]["read"] == 15
 
 
 def test_get_progress_accepts_a_topic_without_answers():

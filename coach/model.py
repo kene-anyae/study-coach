@@ -143,6 +143,10 @@ class CoachModel:
         except ollama.ResponseError as error:
             message = error.error or f"HTTP status {error.status_code}"
             raise ModelError(f"Ollama reports an error: {message}. {TRY_AGAIN}") from error
+        except (AttributeError, TypeError, RecursionError) as error:
+            # The ollama package does not check the form of a reply. It fails with one of these if
+            # the reply is not a JSON object, its "error" is not a text, or it is nested too deeply.
+            raise ModelError(f"Ollama sent a reply that cannot be read. {TRY_AGAIN}") from error
 
 
 def read_question(reply: str) -> str:

@@ -343,6 +343,23 @@ def test_ollama_problem_is_not_tried_again(ask, answer, words):
     assert len(fake.requests) == 1
 
 
+@pytest.mark.parametrize("ask", [ask_question, ask_grade])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(500, json="out of memory"),
+        httpx.Response(200, json={"error": {"message": "no"}}),
+        httpx.Response(500, text="[" * 100_000),
+    ],
+    ids=["AttributeError", "TypeError", "RecursionError"],
+)
+def test_reply_that_the_ollama_package_cannot_read_is_not_tried_again(ask, answer):
+    # The ids name the error that the package raises.
+    fake = FakeOllama(answer)
+    assert "Run the same command" in error_from(ask, fake)
+    assert len(fake.requests) == 1
+
+
 class BrokenReply(httpx.SyncByteStream):
     """A reply that breaks off after its first piece."""
 

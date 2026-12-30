@@ -1,4 +1,4 @@
-"""The study coach. Importing it switches LangSmith tracing off."""
+"""The study coach. Importing it switches LangSmith tracing off and removes network settings."""
 
 import os
 
@@ -11,3 +11,16 @@ os.environ["LANGSMITH_TRACING_V2"] = "false"
 # tracing is off.
 os.environ.pop("LANGCHAIN_TRACING", None)
 os.environ.pop("LANGCHAIN_HANDLER", None)
+
+# Proxies, certificates and Ollama's address. "import ollama" reads these settings, and a wrong
+# value stops it with an error. The coach only talks to this computer and needs none of them.
+# They are removed from this process only, so the student's other programs still have them.
+for setting in [
+    "OLLAMA_HOST",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+]:
+    os.environ.pop(setting, None)

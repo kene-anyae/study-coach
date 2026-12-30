@@ -55,14 +55,16 @@ def log_path(tmp_path):
 def install(tmp_path, monkeypatch):
     """Return a function that makes a fake mastery-api folder with the given program."""
     real_popen = subprocess.Popen
+    folder = tmp_path / "mastery-api"
+    python = folder / ".venv" / "Scripts" / "python.exe"
 
     def popen_with_our_python(command, **options):
+        assert command[0] == python
+        assert options["creationflags"] == subprocess.CREATE_NEW_PROCESS_GROUP
         # The fake python.exe is an empty file. Everything else stays as the coach asked.
         return real_popen([sys.executable, *command[1:]], **options)
 
     def make_folder(program):
-        folder = tmp_path / "mastery-api"
-        python = folder / ".venv" / "Scripts" / "python.exe"
         python.parent.mkdir(parents=True)
         python.touch()
         (folder / "mastery").mkdir()
@@ -254,11 +256,28 @@ def test_server_that_never_answers(install, log_path, monkeypatch):
     assert_no_process_left(log_path)
 
 
-def test_server_that_answers_wrongly(install, log_path):
+def test_server_that_answers_wrongly(install, log_path, monkeypatch):
+    monkeypatch.setattr(server, "START_SECONDS", 0.2)
     api = FakeApi(False, MasteryError("Another program is using port 8000."))
     message = start_error(api, install(SILENT_SERVER), log_path)
     assert str(log_path) in message
     assert "8000" in message
+    assert_no_process_left(log_path)
+
+
+def test_wrong_reply_while_the_server_is_starting(install, log_path):
+    api = FakeApi(False, MasteryError("Another program is using port 8000."), True)
+    with mastery_server(api, install(SILENT_SERVER), log_path):
+        wait_until_started(log_path)
+    assert_no_process_left(log_path)
+
+
+def test_only_the_last_reason_is_reported(install, log_path, monkeypatch):
+    monkeypatch.setattr(server, "START_SECONDS", 0.3)
+    api = FakeApi(False, MasteryError("Another program is using port 8000."), False)
+    message = start_error(api, install(SILENT_SERVER), log_path)
+    assert "0.3 seconds" in message
+    assert "8000" not in message
     assert_no_process_left(log_path)
 
 

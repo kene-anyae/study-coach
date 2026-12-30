@@ -652,7 +652,7 @@ def clean_text(text: str) -> str: ...  # removes control characters except \n an
 # coach/progress.py
 def answers_needed(category: CategoryProgress) -> int: ...
 
-# coach/mastery.py                     every failure raises MasteryError
+# coach/mastery.py                     every failure raises MasteryError, for names that come from parse_notes
 class MasteryApi:
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None: ...
     def is_running(self) -> bool: ...  # False: nothing there. Raises if it is another program

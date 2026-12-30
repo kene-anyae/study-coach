@@ -67,14 +67,16 @@ def wait_until_running(api: MasteryApi, process: subprocess.Popen, log_path: Pat
     """Return when the server answers. Raise MasteryError if it ends first or takes too long."""
     deadline = time.monotonic() + START_SECONDS
     while process.poll() is None:
+        reason = f"It did not answer within {START_SECONDS} seconds."
         try:
             if api.is_running():
                 return
         except MasteryError as error:
-            raise did_not_start(str(error), log_path) from error
+            # A server that is still starting can send a wrong reply, so this is not the end yet.
+            reason = str(error)
 
         if time.monotonic() > deadline:
-            raise did_not_start(f"It did not answer within {START_SECONDS} seconds.", log_path)
+            raise did_not_start(reason, log_path)
         time.sleep(PAUSE_SECONDS)
 
     raise did_not_start("It ended before it could answer.", log_path)
