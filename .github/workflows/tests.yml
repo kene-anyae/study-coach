@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0 # all branches, for the comparison with main that comes with the exercises
+          fetch-depth: 0 # all branches, for the comparison with main in the last step
 
       - uses: actions/setup-python@v7.1.0
         with:
@@ -35,3 +35,14 @@ jobs:
       - run: python -m venv .venv
       - run: .venv\Scripts\python -m pip install -r requirements.txt
       - run: .venv\Scripts\python -m pytest
+
+      # Skipped tests are green, so on this branch every exercise must really pass.
+      - name: Check that the reference solution passes every exercise
+        if: github.ref_name == 'reference-solution'
+        run: .venv\Scripts\python -m exercises
+
+      - name: Check that only the exercise files differ from main
+        if: github.ref_name == 'reference-solution'
+        run: |
+          $other = git diff --name-only origin/main HEAD -- . ":(exclude)exercises/ex*.py"
+          if ($other) { Write-Output "These files must be the same as on main:" $other; exit 1 }
