@@ -199,14 +199,32 @@ def test_ac8_lesson_without_the_arrow_back_the_plant_is_watered_once(capsys):
     assert output == "Wetness: 1\nFinished: {'wetness': 3}\n"
 
 
-def test_ac8_lesson_the_errors_for_a_spelling_mistake_are_real(capsys):
+def test_ac8_lesson_the_error_for_a_spelling_mistake_is_real(capsys):
     line = 'add_edge("water", "measure")'
     error = run_example(PLANT, capsys, (line, 'add_edge("water", "mesure")'))[1]
     assert f"{error}\n" in BLOCKS
 
-    error = run_example(PLANT, capsys, (line, 'add_edge("watr", "measure")'))[1]
-    [shown] = re.findall(r"If you see `(.+?)`", LESSON)
-    assert shown in error
+
+@pytest.mark.parametrize(
+    "right, wrong, row, shown",
+    [
+        ("robot.water)", "robot.water())", 0, ["missing 1 required positional argument: 'state'"]),
+        ('_edge("water", "measure")', '_edge(robot.water, "measure")', 1, ["object is not iterable"]),
+        ('_edge("water", "measure")', '_edge(enough_water, "measure")', 1, ["object is not iterable"]),
+        ('_edge("water", "measure")', '_edge("water", robot.measure)', 1, ["unknown node", "<bound method"]),
+        ('_edge("water", "measure")', '_edge("water", enough_water)', 1, ["unknown node", "<function"]),
+        ("_edge(START,", '_edge("START",', 2, ["unknown node", "START"]),
+        ('_edge("water", "measure")', '_edge("water", "END")', 2, ["unknown node", "END"]),
+        ('_edge("water", "measure")', '_edge("watr", "measure")', 3, ["unknown node"]),
+    ],
+)
+def test_ac8_lesson_the_table_of_errors_is_real(capsys, right, wrong, row, shown):
+    rows = LESSON.partition("look for its last line here:")[2].strip().splitlines()[2:6]
+    message = rows[row].split(" | ")[0]
+    error = run_example(PLANT, capsys, (right, wrong))[1]
+    for text in shown:
+        assert f"`{text}`" in message
+        assert text in error
 
 
 def test_ac8_lesson_without_a_checkpointer_only_the_reply_fails(capsys):

@@ -5,17 +5,17 @@ A study coach for the terminal, built with [LangGraph](https://docs.langchain.co
 It runs on a local AI model, so it is free and your notes stay on your computer.
 
 ```
-[Light reactions] Where do the light reactions happen?
-Your answer (/quit to stop): in the stroma
+[Light reactions] What is the name of the stack of thylakoids found in chloroplasts?
+Your answer (/quit to stop): a stroma
 Grading...
 
 The coach says: NOT CORRECT
-Your notes say they happen in the thylakoid membranes, not in the stroma.
+Your answer is incorrect because a stack of thylakoids is called a granum, not a stroma. The stroma is the fluid surrounding the thylakoids.
 s = save, f = flip the grade and save, /quit = stop: s
 Saved as not correct. Light reactions: 0 of 1 correct.
 ```
 
-- **You decide the grade.** A small model is sometimes wrong, so you see every grade before it is saved, and can flip it.
+- **You decide the grade.** In [a test with the real model](docs/live-check.md), 15 of 16 grades were right. So you see every grade before it is saved, and can flip it. The explanation can be wrong too: your notes are what counts.
 - **Stop at any time.** The next start continues at the same question. Even if the program is killed, no answer is lost or counted twice.
 - **You write four pieces of it yourself.** They are guided exercises about the main ideas of LangGraph. See [The exercises](#the-exercises).
 
@@ -52,7 +52,7 @@ git switch reference-solution
 .venv\Scripts\python -m coach notes\sample.md
 ```
 
-The first question can take a minute, while the model loads. The coach starts Mastery API by itself and stops it again at the end. Go back with `git switch main`.
+The first question can take a minute, while the model loads. After that, a question or a grade takes one or two seconds on a laptop with an NVIDIA RTX 4050. The coach starts Mastery API by itself and stops it again at the end. Go back with `git switch main`.
 
 ## The exercises
 
@@ -118,7 +118,7 @@ Each box is a small Python function, called a node. LangGraph saves the state af
 | `coach` | The finished parts: notes, model, Mastery API, screen, session |
 | `exercises` | The four lessons, the files you edit and the check command |
 | `tests` | All tests. None of them needs Ollama, a model or the internet |
-| `docs` | The brief, and the [design](docs/design.md) with the reason for each decision |
+| `docs` | The brief, the [design](docs/design.md) with the reason for each decision, and the [test with the real model](docs/live-check.md) |
 
 Run the tests with `.venv\Scripts\python -m pytest`. They take two to three minutes. GitHub runs them on every pull request.
 

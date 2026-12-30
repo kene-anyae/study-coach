@@ -102,7 +102,7 @@ Return the name of the next step as a text, not in a dictionary. Delete the line
 .venv\Scripts\python -m exercises 2
 ```
 
-Two of the tests have scores that do not fit the decision, for example perfect scores with `mastered` set to `False`. If only those fail, your function looks at the scores.
+Two of the tests have scores that do not fit the decision, for example perfect scores with `mastered` set to `False`. If those fail, your function looks at the scores. An error with `NoneType` has the same reason: `score` is `None` as long as a category has no answers.
 
 ## Hints
 

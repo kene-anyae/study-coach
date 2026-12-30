@@ -22,7 +22,7 @@ python -m venv .venv
 
 ## How to do an exercise
 
-1. Read the lesson.
+1. Read the lesson on GitHub, or in the Markdown preview of your editor (`Ctrl+Shift+V` in VS Code). There the pictures are drawn and the hints are closed.
 2. Open the Python file. Read the text under the function name, which says what to return.
 3. Delete the line `raise ExerciseNotDone(...)` and write your code there.
 4. Check it:
@@ -32,7 +32,7 @@ python -m venv .venv
    .venv\Scripts\python -m exercises      # check all, one line each
    ```
 
-5. If a test fails, read the first failure. It shows what was expected and what your function returned. If your code stopped with an error, look for the lines that start with `E`. In between you may see files from the folder `site-packages`. That is LangGraph calling your function, and the mistake is not there.
+5. If a test fails, read the first failure. It shows what was expected and what your function returned. If your code stopped with an error, look for the lines that start with `E`. In between you may see files from the folder `site-packages`. That is LangGraph calling your function, and the mistake is not there. The same error can appear many times. Then it is enough to read the last one.
 6. When the exercise has passed, save it in Git:
 
    ```powershell
@@ -44,6 +44,7 @@ python -m venv .venv
 
 | The message contains | Reason | What to do |
 |---|---|---|
+| `Returned: None` or `Actual: None` | The function ended without `return` | Return the result, on every way through your function |
 | `ModuleNotFoundError: No module named 'coach'` | You used the Run button of your editor, so Python does not find the rest of the project | Run your exercises only with the check command |
 | `source code string cannot contain null bytes` | The file is saved as UTF-16 | Save it as UTF-8 |
 | `reading from stdin while output is captured!` | Your code in exercise 3 calls `input()` | Do not follow pytest's advice to use `-s`. Wait for the student in the way the lesson explains |

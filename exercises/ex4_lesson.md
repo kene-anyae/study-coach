@@ -166,7 +166,7 @@ Step by step:
 
 Delete the line `raise ExerciseNotDone(4)` when you start.
 
-Why are `count_answers` and `save_answer` two nodes? LangGraph saves the state between two nodes. If the program is killed while the answer is on its way, the coach compares the saved number with the newest one, and sees whether the answer has arrived. That is how it never counts an answer twice.
+Why are `count_answers` and `save_answer` two nodes? In this coach, LangGraph saves the state after a node, before the next one starts. If the program is killed while the answer is on its way, the coach compares the saved number with the newest one, and sees whether the answer has arrived. That is how it never counts an answer twice.
 
 ## Check it
 
@@ -187,7 +187,14 @@ Extra arrows:
 
 Here one line was forgotten. LangGraph draws an arrow to `END` by itself if a node has no way on.
 
-If you see `Found edge starting at unknown node`, compare the name in the message with the names of your nodes, letter by letter.
+If your code stops with an error, look for its last line here:
+
+| The message contains | Reason | What to do |
+|---|---|---|
+| `missing 1 required positional argument: 'state'` | You called a function, as in `nodes.check_progress()` | Remove the brackets. LangGraph calls the function later, and gives it the state |
+| `object is not iterable`, or `unknown node` with `<function` or `<bound method` | An arrow got a function instead of a name | `add_edge` needs the names of the nodes, in quotes |
+| `unknown node` with `START` or `END` | The word is in quotes | `START` and `END` are variables. Write them without quotes |
+| `unknown node` with another name | There is no node with this name | Compare it with the names of your nodes, letter by letter |
 
 When the test passes, your coach is complete. Start it with the sample notes:
 
