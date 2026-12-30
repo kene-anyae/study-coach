@@ -40,6 +40,8 @@ python -m venv .venv
    git commit -m "Finish exercise 1"
    ```
 
+   If Git says `Author identity unknown`, it does not know yet who you are. Run the two `git config --global` commands that it shows, with your own name and e-mail address, and commit again. Everyone who can see the repository can see both.
+
 ### Messages with a simple reason
 
 | The message contains | Reason | What to do |
@@ -47,7 +49,6 @@ python -m venv .venv
 | `Returned: None` or `Actual: None` | The function ended without `return` | Return the result, on every way through your function |
 | `ModuleNotFoundError: No module named 'coach'` | You used the Run button of your editor, so Python does not find the rest of the project | Run your exercises only with the check command |
 | `source code string cannot contain null bytes` | The file is saved as UTF-16 | Save it as UTF-8 |
-| `Author identity unknown` | Git does not know yet who you are | Run the two `git config --global` commands that Git shows, with your own name and e-mail address. Everyone who can see the repository can see them |
 | `reading from stdin while output is captured!` | Your code in exercise 3 calls `input()` | Do not follow pytest's advice to use `-s`. Wait for the student in the way the lesson explains |
 
 ## Why the project's tests can be red
