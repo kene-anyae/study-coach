@@ -444,7 +444,7 @@ def test_ac3_without_sync_the_same_test_counts_twice(runs):
 
 
 @needs_solutions
-def test_ac2_the_program_ends_after_ctrl_c_even_if_a_thread_was_just_starting(runs):
+def test_ac4_the_program_ends_after_ctrl_c_even_if_a_thread_was_just_starting(runs):
     """LangGraph starts threads for saving. Python waits for them at the end of the program."""
     if runs["ctrl c"] is None:
         pytest.fail(f"The coach still runs 5 seconds after it printed: {STOPPED}")
