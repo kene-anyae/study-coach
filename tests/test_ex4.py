@@ -89,7 +89,7 @@ def build_with(checkpointer, api):
 # What the graph looks like
 
 
-def compare(kind, expected, actual):
+def compare(kind, expected, actual, note=None):
     """Name everything that is missing, and everything that should not be there."""
     missing, extra = sorted(expected - actual), sorted(actual - expected)
     lines = []
@@ -107,6 +107,8 @@ def compare(kind, expected, actual):
     starts = [name.split(" -> ")[0] for name in actual]
     if any("-> END" in name and starts.count(name.split(" -> ")[0]) == 1 for name in extra):
         lines.append("LangGraph adds an arrow to END by itself if a node has no way on.")
+    if note:
+        lines.append(note)
     fail("\n".join(lines))
 
 
@@ -122,7 +124,13 @@ def test_the_arrows_are_those_of_the_picture():
     }
     # The drawing leaves out an arrow to END if the same node has other arrows.
     arrows |= {arrow(source, target) for source, target in graph.builder.edges}
-    compare("arrows", ARROWS, arrows)
+    note = None
+    if not graph.builder.branches and any("-> END (conditional)" in name for name in arrows):
+        note = (
+            "Your graph has no conditional edge, and it can never end. LangGraph then draws an\n"
+            "arrow to END (conditional) from a node that it picks itself. Do not look there."
+        )
+    compare("arrows", ARROWS, arrows, note)
 
 
 def arrow(source, target, conditional=False):

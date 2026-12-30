@@ -52,7 +52,7 @@ Mastery API wants two things from every category: at least 10 answers, and at le
 
 "Lowest score first" chooses Cells. One more correct answer gives 20 of 21, which is 95.2%. That is still lower than 100%, so it chooses Cells again, and again. The old mistake never goes away, so Cells never reaches 100% and Plants never gets a question. The coach would run forever.
 
-A better question is: **how many correct answers in a row does this category still need?** The function `answers_needed(category)` is already written and gives you that number:
+A better question is: **how many correct answers in a row does this category still need?** The function `answers_needed(category)` is already written and imported in your file. Give it the whole dictionary of a category, not only the name, and it returns that number:
 
 | Category | Correct answers | `answers_needed` |
 |---|---|---|
