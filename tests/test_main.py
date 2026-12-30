@@ -421,6 +421,7 @@ def test_a_broken_session_file(coach, steps, tmp_path):
     exit_code, out, err = coach()
     assert (exit_code, out) == (7, "")
     assert str(path) in err
+    assert "COACH_SESSIONS" in err
     assert steps == ["exercise"] * 4
     assert path.read_text() == "These are my notes, not a database."
 

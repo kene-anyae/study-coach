@@ -254,11 +254,11 @@ All problems in this table are found before anything is created in Mastery API, 
 
 ### Code blocks in lists
 
-In Markdown, a `##` heading without indentation ends a list, and with it every code block in the list. The coach does not follow the rules for lists. It only looks for the end of the block. That is simple, and right if the block starts less than 4 spaces to the right, has an end, and has no `##` line without indentation in it. Otherwise it can read the notes wrongly, for example:
+In Markdown, a `##` heading without indentation ends a list, and with it every code block in the list. The coach does not follow the rules for lists. It only looks for the end of the block. That is simple, and right for most notes. In rare cases it reads them wrongly, for example:
 
 - **A block has no end, and a later block follows.** A line of the later block then ends the first one.
 - **A block starts after 4 or more spaces or a tab.** The start then looks like text. A `##` line in the code can become a category. If the end has 3 spaces or fewer, it looks like the start of a new block.
-- **The code has a `##` line without indentation.** Markdown shows a heading, the coach reads code.
+- **The code has a `##` line that is further to the left than the text of the list item.** Markdown shows a heading, the coach reads code.
 
 The coach then often stops with the error above, but its line number can point to a later block. If the lines happen to pair up, there is no message, and a category is missing or there is one too many. The coach shows all categories before the first question, so the mistake can be seen there. By then the topic exists and cannot be changed, so the corrected notes need a new `#` heading.
 
@@ -271,7 +271,7 @@ An exact answer needs the indentation of every list item. A version with extra c
 `open_topic` runs at every start, before the session continues. Names are compared trimmed and with `casefold()`. The order of categories does not matter.
 
 1. `GET /progress?topic=<name>`.
-2. **404 `topic_not_found`**: drop a saved session of this topic (see [Sessions](#sessions)), say so if the notes have a title in the properties that is not used, then `POST /topics` with all categories, then `GET /progress` again. The session goes first, so a kill or an error in between does not leave the old session next to a new topic.
+2. **404 `topic_not_found`**: drop a saved session of this topic (see [Sessions](#sessions)), say so if the notes have another title in the properties, then `POST /topics` with all categories, then `GET /progress` again. The session goes first, so a kill or an error in between does not leave the old session next to a new topic.
 3. **200, same categories**: continue with the existing results. The screen shows names as first created.
 4. **200, different categories**: stop with exit code 3 and change nothing, neither in the API nor in the session:
 
