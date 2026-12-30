@@ -307,6 +307,13 @@ def test_line_far_to_the_right_does_not_end_a_code_block_in_a_list(block):
     assert notes.sections["Cells"] == block
 
 
+def test_line_with_no_break_spaces_does_not_end_a_code_block():
+    # Code that was copied from a website can contain them. In Markdown, they are ordinary text.
+    text = "```python\ndef f():\n\u00a0\u00a0```\n```"
+    notes = parse(f"## Cells\n{text}\n## Plants\nGreen\n```\nx\n```")
+    assert list(notes.sections) == ["Cells", "Plants"]
+
+
 def test_line_that_is_only_3_spaces_further_to_the_right_ends_a_code_block():
     notes = parse("## Cells\n- ```\n     ```\n  ## Plants\nGreen")
     assert list(notes.sections) == ["Cells", "Plants"]

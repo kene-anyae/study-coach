@@ -209,8 +209,8 @@ def count_columns(text: str) -> int:
 
 
 def count_indentation(line: str) -> int:
-    """Return how far to the right the first visible character stands."""
-    return count_columns(line[: len(line) - len(line.lstrip())])
+    """Return how wide the spaces and tabs at the start of the line are."""
+    return count_columns(line[: len(line) - len(line.lstrip(" \t"))])
 
 
 def ends_code_block(line: str, fence: Fence) -> bool:
@@ -219,7 +219,7 @@ def ends_code_block(line: str, fence: Fence) -> bool:
     # code, for example to a docstring.
     if count_indentation(line) >= fence.column + 4:
         return False
-    marks = line.strip()
+    marks = line.strip(" \t")
     return len(marks) >= len(fence.marks) and set(marks) == {fence.marks[0]}
 
 

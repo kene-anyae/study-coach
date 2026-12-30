@@ -200,6 +200,12 @@ def test_a_title_in_the_properties_is_mentioned_before_the_topic_is_created(
     assert "# Biology" not in coach(notes)[1]  # the topic exists now, so there is nothing to change
 
 
+def test_a_title_in_the_properties_is_not_mentioned_if_it_is_the_topic_anyway(coach, tmp_path):
+    notes = tmp_path / "biology.md"
+    notes.write_text(f"---\n# Biology\n---\n{NOTES[NOTES.index('##'):]}", encoding="utf-8")
+    assert coach(notes)[1].startswith("Topic: biology (new)\n")
+
+
 def test_a_mastered_topic_goes_straight_to_the_end(coach, api):
     api.create_topic("Biology", ["Cells", "Plants"])
     api.answers += SAVED_10

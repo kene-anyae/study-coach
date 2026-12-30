@@ -240,7 +240,7 @@ A heading is a line with up to 3 spaces, then `#` or `##`, then at least one spa
 | A code block that never ends | It runs to the end of the file. If a `##` heading would be lost in it, that is an error with the line where the block starts, because categories must never vanish without a message. If a later code block happens to close it, the headings in between are code, exactly as Obsidian shows them. Code blocks in lists have [rare cases](#code-blocks-in-lists) where this goes wrong |
 | End of a code block, indented | A line that stands 4 or more columns further to the right than the start of the block does not end it. It is code, for example in a docstring. Any smaller indentation ends the block, also in a list |
 | Code on one line, such as ```` ```x = 1``` ```` | Does not start a block |
-| Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---`, or with a `##` heading in between, they are not properties: the first line is then a horizontal rule. If the topic is the file name although there is a `# Title` in the properties, the coach says so, see [Opening the topic](#opening-the-topic) |
+| Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---`, or with a `##` heading in between, they are not properties: the first line is then a horizontal rule. If the topic is the file name although there is another `# Title` in the properties, the coach says so, see [Opening the topic](#opening-the-topic) |
 | Line indented by 4 or more spaces | Ordinary text |
 | Text before the first `##`, including Obsidian properties | Not used for questions. The coach says so once at the start |
 | No `##` heading | Error |
@@ -250,18 +250,19 @@ A heading is a line with up to 3 spaces, then `#` or `##`, then at least one spa
 | Section with no text | Error, with the line number. Its questions could never be written, so the topic could never be mastered |
 | Very long section | Split into parts, see below |
 
-All problems are found before anything is created in Mastery API, because a topic can never be changed or deleted there.
+All problems in this table are found before anything is created in Mastery API, because a topic can never be changed or deleted there.
 
 ### Code blocks in lists
 
-In Markdown, a `##` heading without indentation ends a list, and with it every code block in the list. The coach does not follow the rules for lists. It only looks for the end of the block. That is simple, and right for blocks that have an end. In two rare cases it reads the notes wrongly:
+In Markdown, a `##` heading without indentation ends a list, and with it every code block in the list. The coach does not follow the rules for lists. It only looks for the end of the block. That is simple, and right if the block starts less than 4 spaces to the right, has an end, and has no `##` line without indentation in it. Otherwise it can read the notes wrongly, for example:
 
-- A block in a list has no end, and a later block follows. A line of the later block then ends the first one.
-- A block in a list starts after 4 or more spaces or a tab, and ends with 3 spaces or fewer. The start then looks like text, so the end looks like the start of a new block.
+- **A block has no end, and a later block follows.** A line of the later block then ends the first one.
+- **A block starts after 4 or more spaces or a tab.** The start then looks like text. A `##` line in the code can become a category. If the end has 3 spaces or fewer, it looks like the start of a new block.
+- **The code has a `##` line without indentation.** Markdown shows a heading, the coach reads code.
 
-The coach then often stops with the error above, but its line number can point to a later block. If the lines happen to pair up, a `##` heading becomes code without a message. The coach shows all categories before the first question, so a missing one can be seen there.
+The coach then often stops with the error above, but its line number can point to a later block. If the lines happen to pair up, there is no message, and a category is missing or there is one too many. The coach shows all categories before the first question, so the mistake can be seen there. By then the topic exists and cannot be changed, so the corrected notes need a new `#` heading.
 
-An exact answer needs the indentation of every list item. A version with extra checks for these two cases was built and dropped: it added more than 100 lines to a file of about 330, and it refused some correct notes.
+An exact answer needs the indentation of every list item. A version with extra checks for the first two cases was built and dropped: it added more than 100 lines to a file of about 330, and it refused some correct notes.
 
 **Long sections.** `split_into_parts` cuts a section into parts of at most 4,000 characters. It adds whole lines while they fit, then starts a new part. A single longer line is cut every 4,000 characters. Parts that are only blank are dropped. `write_question` uses part number `answered % number_of_parts`, where `answered` is that category's count. With 3 parts, answers 0, 1, 2, 3 use parts 0, 1, 2, 0.
 
@@ -416,7 +417,7 @@ Writing a question about Calvin cycle...
 - An existing topic shows `Topic: Photosynthesis` without `(new)`. A saved session adds the line `Continuing where you stopped.`
 - `Starting Mastery API...` appears only if the coach starts it.
 - If there is text before the first `##`: `Note: text before the first ## heading is not used for questions.`
-- If the notes have no `#` heading but a `# Title` between two lines of `---` at the top, these lines come just before a new topic is created: `Note: "# Title" stands between two lines of ---, so it is not the topic.` and `The topic is the file name. To change that, move the title below the second ---.`
+- If the notes have no `#` heading but a `# Title` between two lines of `---` at the top, and it is not the same as the file name, these lines come just before a new topic is created: `Note: "# Title" stands between two lines of ---, so it is not the topic.` and `The topic is the file name. To change that, move the title below the second ---.`
 - `Score` is the API's `score` with one decimal and `%`, or `-` for `null`. Names longer than 40 characters are cut and end with `...` in the table only.
 - At the end, the table is shown again with `You have mastered Photosynthesis!`, exit code 0. A topic that is already mastered goes straight there.
 
@@ -471,7 +472,7 @@ Errors go to stderr as `Error: ` plus a message, without a traceback. Every expe
 | 6 | | Mastery API did not start | the path of `mastery-api.log` |
 | 6 | | Connection lost, no reply within 15 seconds (a write there can wait 12.5), or an unexpected status | the API's message if there is one, and `Run the same command` |
 | 7 | `SessionError` | Another coach is running, or another program is using its database | `already running`, the path, `COACH_SESSIONS` |
-| 7 | | `sessions.sqlite` cannot be opened, is damaged or is not a database | the path |
+| 7 | | `sessions.sqlite` cannot be opened, is damaged or is not a database | the path, `COACH_SESSIONS` |
 | 7 | | The file is the database of another program | the path, `COACH_SESSIONS` |
 | 7 | | A database error during the session, for example a full disk | the path |
 

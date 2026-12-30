@@ -98,7 +98,8 @@ def session_error(path: Path, error: sqlite3.Error) -> SessionError:
     return SessionError(
         f"The session file {path} cannot be used: {error}.\n"
         "If it is damaged, delete it. You only lose a waiting question, because Mastery API "
-        "keeps your results."
+        "keeps your results. If another program uses it, set the environment variable "
+        "COACH_SESSIONS to another path."
     )
 
 

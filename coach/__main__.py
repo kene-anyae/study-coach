@@ -111,9 +111,10 @@ def prepare_new_topic(notes: Notes, saver: SqliteSaver) -> None:
     # and gets here again.
     saver.delete_thread(session_id(notes.topic))
 
-    if notes.title_in_properties is not None:
+    title = notes.title_in_properties
+    if title is not None and title.casefold() != notes.topic.casefold():
         print(
-            f'Note: "# {notes.title_in_properties}" stands between two lines of ---, so it is not '
+            f'Note: "# {title}" stands between two lines of ---, so it is not '
             "the topic.\n"
             "The topic is the file name. To change that, move the title below the second ---."
         )
