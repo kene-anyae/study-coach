@@ -3,7 +3,6 @@
 from langgraph.types import interrupt
 
 from coach.state import CoachState
-from exercises.status import ExerciseNotDone
 
 
 def ask_student(state: CoachState) -> dict:
@@ -14,7 +13,12 @@ def ask_student(state: CoachState) -> dict:
 
     Return a dictionary with one field: "answer", the reply.
     """
-    raise ExerciseNotDone(3)  # delete this line when you start
+    # Nothing else happens here, because LangGraph runs this function twice: once until the
+    # pause, and again from the first line when the reply has arrived.
+    answer = interrupt(
+        {"kind": "question", "category": state["category"], "question": state["question"]}
+    )
+    return {"answer": answer}
 
 
 def confirm_grade(state: CoachState) -> dict:
@@ -26,4 +30,9 @@ def confirm_grade(state: CoachState) -> dict:
     Return a dictionary with one field: "correct". It is the grade from the state if the reply
     is "keep", and the opposite if the reply is "flip".
     """
-    raise ExerciseNotDone(3)  # delete this line when you start
+    reply = interrupt(
+        {"kind": "grade", "correct": state["correct"], "explanation": state["explanation"]}
+    )
+    if reply == "flip":
+        return {"correct": not state["correct"]}
+    return {"correct": state["correct"]}

@@ -9,7 +9,6 @@ from coach.state import CoachState
 from exercises.ex1_pick_category import pick_category
 from exercises.ex2_choose_next_step import choose_next_step
 from exercises.ex3_pause import ask_student, confirm_grade
-from exercises.status import ExerciseNotDone
 
 
 def build_graph(nodes: Nodes, checkpointer: BaseCheckpointSaver) -> CompiledStateGraph:
@@ -21,4 +20,27 @@ def build_graph(nodes: Nodes, checkpointer: BaseCheckpointSaver) -> CompiledStat
 
     Return the compiled graph. It must save its state in `checkpointer`.
     """
-    raise ExerciseNotDone(4)  # delete this line when you start
+    builder = StateGraph(CoachState)
+
+    builder.add_node("check_progress", nodes.check_progress)
+    builder.add_node("pick_category", pick_category)
+    builder.add_node("write_question", nodes.write_question)
+    builder.add_node("ask_student", ask_student)
+    builder.add_node("grade_answer", nodes.grade_answer)
+    builder.add_node("confirm_grade", confirm_grade)
+    builder.add_node("count_answers", nodes.count_answers)
+    builder.add_node("save_answer", nodes.save_answer)
+
+    builder.add_edge(START, "check_progress")
+    # The possible ways, "pick_category" and END, are in the return type of choose_next_step.
+    builder.add_conditional_edges("check_progress", choose_next_step)
+    builder.add_edge("pick_category", "write_question")
+    builder.add_edge("write_question", "ask_student")
+    builder.add_edge("ask_student", "grade_answer")
+    builder.add_edge("grade_answer", "confirm_grade")
+    builder.add_edge("confirm_grade", "count_answers")
+    # Two steps, so that the count is saved to disk before the answer is sent.
+    builder.add_edge("count_answers", "save_answer")
+    builder.add_edge("save_answer", "check_progress")  # the loop
+
+    return builder.compile(checkpointer=checkpointer)

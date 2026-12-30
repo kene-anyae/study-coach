@@ -1,8 +1,14 @@
 """Exercise 1: choose the category to practise next. Read ex1_lesson.md first."""
 
 from coach.progress import answers_needed
-from coach.state import CoachState
-from exercises.status import ExerciseNotDone
+from coach.state import CategoryProgress, CoachState
+
+
+def practice_need(category: CategoryProgress) -> tuple[int, int]:
+    """Return two numbers to compare categories by. The category with the larger pair goes first."""
+    # Python compares the first numbers, and looks at the second ones only if those are equal.
+    # The minus sign turns "fewest answers" into "largest number".
+    return answers_needed(category), -category["answered"]
 
 
 def pick_category(state: CoachState) -> dict:
@@ -14,4 +20,12 @@ def pick_category(state: CoachState) -> dict:
 
     Return a dictionary with one field: "category", the name of that category.
     """
-    raise ExerciseNotDone(1)  # delete this line when you start
+    categories = state["progress"]["categories"]
+
+    chosen = categories[0]
+    for category in categories[1:]:
+        # Only ">", not ">=": if two are equal, the one that comes first in the list stays.
+        if practice_need(category) > practice_need(chosen):
+            chosen = category
+
+    return {"category": chosen["name"]}
