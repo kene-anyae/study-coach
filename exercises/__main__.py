@@ -1,6 +1,7 @@
 """The check command: `python -m exercises 1` checks one exercise, without a number all of them."""
 
 import argparse
+import signal
 import subprocess
 import sys
 import time
@@ -73,6 +74,21 @@ def find_result(number: int, show_tests: bool) -> str:
 
 def run_tests(number: int, show_tests: bool) -> int:
     """Run pytest and return its exit code. If the student presses Ctrl+C, the program ends."""
+    tests = None
+    ctrl_c_pressed = False
+
+    def stop_tests(signal_number, frame):
+        nonlocal ctrl_c_pressed
+        ctrl_c_pressed = True
+        if tests is not None:
+            tests.kill()
+
+    # Ctrl+C normally raises KeyboardInterrupt at whatever line is running. Inside Popen, pytest
+    # would then go on in the background, because we do not have "tests" yet and cannot stop it.
+    # So Ctrl+C calls stop_tests instead. It must stop pytest itself, because with "> out.txt"
+    # PowerShell ends this program right after Ctrl+C, before the loop below can look.
+    usual_handler = signal.signal(signal.SIGINT, stop_tests)
+
     output = None if show_tests else subprocess.DEVNULL  # None: on the screen, as usual
     tests = subprocess.Popen(
         [sys.executable, "-m", "pytest", f"tests/test_ex{number}.py"],
@@ -82,12 +98,12 @@ def run_tests(number: int, show_tests: bool) -> int:
         # Ctrl+C then reaches only this program. pytest would answer with a long traceback.
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
     )
-    try:
-        # Not tests.wait(), because on Windows Ctrl+C cannot interrupt it.
-        while tests.poll() is None:
-            time.sleep(0.1)
-    except KeyboardInterrupt:
-        tests.kill()
+    # Not tests.wait(), because on Windows Ctrl+C cannot interrupt it.
+    while tests.poll() is None and not ctrl_c_pressed:
+        time.sleep(0.1)
+
+    if ctrl_c_pressed:
+        tests.kill()  # again, because inside Popen stop_tests had no "tests" to stop
         # \n first, because the last line on the screen may be half finished.
         print(
             f"\nStopped while testing exercise {number}, "
@@ -95,6 +111,9 @@ def run_tests(number: int, show_tests: bool) -> int:
             "If it never seemed to finish, that file may contain a loop that never ends."
         )
         sys.exit(1)
+
+    # Not before sys.exit(1) above: a second Ctrl+C while the program ends would show an error.
+    signal.signal(signal.SIGINT, usual_handler)
     return tests.returncode
 
 

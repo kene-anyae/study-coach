@@ -547,7 +547,7 @@ Imports the student needs are already at the top of the file. Each exercise has 
 
 ### Why `main` is green, but never by hiding a failure
 
-An exercise is **not started** only while every function it asks for still contains nothing but its docstring and the `raise ExerciseNotDone(...)` line. `is_untouched` finds this out by reading the file with Python's `ast` module, without running it. Comments do not count as a start. Neither does another `import` line, because it does nothing until a function uses it: a wrong one is found as soon as the first `raise` line is deleted.
+An exercise is **not started** only while every function it asks for still contains nothing but its docstring and the `raise ExerciseNotDone(...)` line. `is_untouched` finds this out by reading the file with Python's `ast` module, without running it. Comments do not count as a start. Neither does a change to the `import` lines, to the brackets after a function's name or to the type after `->`, because it does nothing until a function is written. A wrong import or default value is found as soon as the first `raise` line is deleted. A wrong type may be found only in exercise 4, when a graph is built.
 
 | State of the file | `python -m pytest` (also on GitHub) | `python -m exercises N` |
 |---|---|---|

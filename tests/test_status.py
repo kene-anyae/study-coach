@@ -63,6 +63,9 @@ def is_untouched_with(folder, number, text, encoding="utf-8"):
         ONE_FUNCTION.replace("\n", "\r\n"),
         "\ufeff" + ONE_FUNCTION,
         ONE_FUNCTION.replace("\nfrom", "\nimport random\nfrom", 1),
+        ONE_FUNCTION.replace("import ExerciseNotDone", "import ExerciseNotReady"),
+        ONE_FUNCTION.replace("(state: dict)", "()"),
+        ONE_FUNCTION.replace("-> dict", "-> str"),
     ],
     ids=[
         "as delivered",
@@ -72,6 +75,9 @@ def is_untouched_with(folder, number, text, encoding="utf-8"):
         "Windows line ends",
         "byte order mark",
         "another import",
+        "changed import",
+        "changed brackets",
+        "changed type of the result",
     ],
 )
 def test_untouched(tmp_path, text):
@@ -166,12 +172,12 @@ def write_project(folder, exercise_1, exercise_2, exercise_3):
     return folder
 
 
-def run_python(project, *arguments):
-    """Run python -m ... in the project, and return its exit code and output."""
+def run_python(project, *arguments, option="-m"):
+    """Run python -m ... (or -c ...) in the project, and return its exit code and output."""
     # Other pytest plugins on this computer are not needed here, and loading them is slow.
     environment = os.environ | {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
     result = subprocess.run(
-        [sys.executable, "-m", *arguments],
+        [sys.executable, option, *arguments],
         cwd=project,
         env=environment,
         capture_output=True,
@@ -267,6 +273,11 @@ def choose_next_step(state):
     Path("loop_ended").touch()
 '''
 
+STOPPED_IN_2 = (
+    "\nStopped while testing exercise 2, exercises\\ex2_choose_next_step.py.\n"
+    "If it never seemed to finish, that file may contain a loop that never ends.\n"
+)
+
 # Ctrl+C goes to every program in a console window, so the test runs this in a window of its own.
 PRESS_CTRL_C = '''
 import ctypes, os, signal, subprocess, sys, time
@@ -306,11 +317,80 @@ def test_ctrl_c_names_the_exercise_that_was_running(tmp_path, arguments, shown_b
     assert result.returncode == 1
     assert not (project / "loop_ended").exists()  # Ctrl+C stopped it, not the 20 seconds
     assert shown_before in result.stdout  # what the student sees while the loop is running
-    assert result.stdout.endswith(
-        "\nStopped while testing exercise 2, exercises\\ex2_choose_next_step.py.\n"
-        "If it never seemed to finish, that file may contain a loop that never ends.\n"
-    )
+    assert result.stdout.endswith(STOPPED_IN_2)
     assert "Traceback" not in result.stdout
+
+
+# Ctrl+C can also arrive while Popen is still starting pytest. Here it always does.
+CTRL_C_DURING_START = '''
+import signal, subprocess, sys
+from exercises.__main__ import main
+
+class CtrlCDuringStart(subprocess.Popen):
+    def __init__(self, *arguments, **options):
+        super().__init__(*arguments, **options)
+        # pytest is running now, but the check command does not have its process object yet.
+        signal.raise_signal(signal.SIGINT)
+
+subprocess.Popen = CtrlCDuringStart
+sys.exit(main(["2"]))
+'''
+
+
+def test_ctrl_c_while_pytest_is_starting(tmp_path):
+    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS)
+
+    # This returns only when pytest has ended too, because both write to the same output.
+    exit_code, output = run_python(project, CTRL_C_DURING_START, option="-c")
+
+    assert not (project / "loop_ended").exists()  # pytest did not go on in the background
+    assert exit_code == 1
+    assert output.endswith(STOPPED_IN_2)
+    assert "Traceback" not in output
+
+
+# With "> out.txt" or "| Tee-Object out.txt", PowerShell ends the check command right after
+# Ctrl+C, so nothing after the signal handler runs. Here the check command ends itself there.
+CTRL_C_AND_ENDED_AT_ONCE = '''
+import os, signal, time
+from pathlib import Path
+from exercises.__main__ import main
+
+usual_sleep = time.sleep
+
+def press_ctrl_c(seconds):
+    while not Path("loop_started").exists():
+        usual_sleep(0.05)
+    signal.raise_signal(signal.SIGINT)
+    os._exit(1)
+
+time.sleep = press_ctrl_c  # the check command sleeps while the tests run
+main(["2"])
+'''
+
+
+def test_ctrl_c_stops_pytest_even_if_the_check_command_is_ended_at_once(tmp_path):
+    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS)
+
+    # This returns only when pytest has ended too, because both write to the same output.
+    exit_code, output = run_python(project, CTRL_C_AND_ENDED_AT_ONCE, option="-c")
+
+    assert exit_code == 1, output
+    assert (project / "loop_started").exists()
+    assert not (project / "loop_ended").exists()  # pytest did not go on in the background
+
+
+def test_ctrl_c_works_as_usual_after_the_check(mixed_project):
+    code = """
+import signal
+from exercises.__main__ import main
+
+usual = signal.getsignal(signal.SIGINT)
+main(["1"])
+assert signal.getsignal(signal.SIGINT) is usual
+"""
+    exit_code, output = run_python(mixed_project, code, option="-c")
+    assert exit_code == 0, output
 
 
 @pytest.mark.parametrize("argument", ["0", "9", "-1", "1.5", "one", ""])

@@ -2,8 +2,10 @@
 
 An exercise that is not started has its tests skipped, so the project stays green. As soon as
 it contains any code of its own, the tests run, so a mistake is not hidden behind a skip.
-The only exception is an added import. If it is wrong, that shows as soon as the student
-deletes the first `raise` line.
+The only exceptions are the import lines, and what follows the name of a function in its `def`
+line: the brackets and the type after `->`. A wrong import or default value shows as soon as the
+student deletes the first `raise` line. A wrong type may show only in exercise 4, when a graph is
+built.
 """
 
 import ast
@@ -37,8 +39,9 @@ EXERCISES = {
 def is_untouched(number: int, folder: Path = EXERCISES_FOLDER) -> bool:
     """Say whether the exercise is not started: its file has only imports and empty functions.
 
-    The file is read, not run. Comments and docstrings do not count as a start, and neither
-    does another import, because it does nothing until a function uses it.
+    The file is read, not run. Comments and docstrings do not count as a start. Neither does a
+    change to the imports or to the brackets after a function's name, because it does nothing
+    until a function is written.
     """
     exercise = EXERCISES[number]
     try:

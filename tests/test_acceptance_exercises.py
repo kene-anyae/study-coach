@@ -23,6 +23,7 @@ from typing import TypedDict
 
 import pytest
 import yaml  # comes with LangChain
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
@@ -577,8 +578,8 @@ class Basket(TypedDict, total=False):
     total: int
 
 
-def test_ac5_lesson_1_is_right_about_what_sorting_does_to_the_file_on_disk(tmp_path):
-    """The lesson may not say that the state on disk keeps the old order. The real saver changes it."""
+def test_ac5_sorting_in_place_is_saved_by_sqlite_but_not_by_memory(tmp_path):
+    """Lesson 1: whether the new order is saved depends on where the state is stored."""
 
     def sort_in_place(state):
         state["prices"].sort()
@@ -590,22 +591,17 @@ def test_ac5_lesson_1_is_right_about_what_sorting_does_to_the_file_on_disk(tmp_p
     builder.add_edge("sort_in_place", END)
     config = {"configurable": {"thread_id": "Ada"}}
 
-    prices_on_disk = None
-    for is_first_run in (True, False):
-        connection = sqlite3.connect(tmp_path / "shop.sqlite", check_same_thread=False)
-        try:
-            graph = builder.compile(checkpointer=SqliteSaver(connection))
-            if is_first_run:
-                graph.invoke({"prices": [4, 3]}, config, durability="sync")
-            else:
-                prices_on_disk = graph.get_state(config).values["prices"]
-        finally:
-            connection.close()
+    def prices_saved_by(saver):
+        graph = builder.compile(checkpointer=saver)
+        graph.invoke({"prices": [4, 3]}, config, durability="sync")
+        return graph.get_state(config).values["prices"]
 
-    says_old = "the state on disk keeps the old one" in read_lesson(1)
-    assert not says_old or prices_on_disk == [4, 3], (
-        f"The lesson says that the disk keeps the old order [4, 3], but it has {prices_on_disk}."
-    )
+    connection = sqlite3.connect(tmp_path / "shop.sqlite", check_same_thread=False)
+    try:
+        assert prices_saved_by(SqliteSaver(connection)) == [3, 4]
+    finally:
+        connection.close()
+    assert prices_saved_by(InMemorySaver()) == [4, 3]
 
 
 def test_ac5_readme_explains_messages_that_really_appear(project, results):
