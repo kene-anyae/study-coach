@@ -2,7 +2,7 @@
 
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,17 +17,20 @@ PAUSE_SECONDS = 0.1
 
 
 @contextmanager
-def mastery_server(api: MasteryApi, folder: Path, log_path: Path) -> Iterator[None]:
+def mastery_server(
+    api: MasteryApi, folder: Path, log_path: Path, on_start: Callable[[], None] = lambda: None
+) -> Iterator[None]:
     """Make sure that Mastery API runs inside the `with` block.
 
     `folder` is the mastery-api project. What the server prints goes to `log_path`.
+    `on_start` is called just before a server is started, but not if one runs already.
     """
     if api.is_running():
         # Someone else started it, so we must not stop it.
         yield
         return
 
-    process = start_server(folder, log_path)
+    process = start_server(folder, log_path, on_start)
     # "finally" also runs after an error or Ctrl+C, so the server never stays behind.
     try:
         wait_until_running(api, process, log_path)
@@ -36,7 +39,7 @@ def mastery_server(api: MasteryApi, folder: Path, log_path: Path) -> Iterator[No
         stop_server(process)
 
 
-def start_server(folder: Path, log_path: Path) -> subprocess.Popen:
+def start_server(folder: Path, log_path: Path, on_start: Callable[[], None]) -> subprocess.Popen:
     """Start Mastery API with the Python from its own .venv."""
     python = folder / ".venv" / "Scripts" / "python.exe"
     if not python.is_file():
@@ -45,6 +48,8 @@ def start_server(folder: Path, log_path: Path) -> subprocess.Popen:
     try:
         # The server gets its own handle to the log, so we can close ours at once.
         with log_path.open("wb") as log:
+            # Only now, because a missing .venv or a log that cannot be written stops us earlier.
+            on_start()
             return subprocess.Popen(
                 [python, "-m", "mastery"],
                 cwd=folder,
