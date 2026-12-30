@@ -38,10 +38,12 @@ print(tracing_is_enabled(), CallbackManager.configure().handlers)
 # Each of these stops "import ollama" with an error, except the last, which does no harm there.
 WRONG_SETTINGS = {
     "OLLAMA_HOST": "http://localhost:abc",
+    "OLLAMA_API_KEY": "schlüssel",
     "HTTP_PROXY": "socks5://127.0.0.1:1080",
     "HTTPS_PROXY": "socks5://127.0.0.1:1080",
     "ALL_PROXY": "socks5://127.0.0.1:1080",
     "NO_PROXY": "fd00::/8",
+    "SSLKEYLOGFILE": "C:/missing/keys.log",
     "SSL_CERT_FILE": "C:/missing.pem",
     "SSL_CERT_DIR": "C:/missing",
 }
@@ -53,7 +55,8 @@ import os, urllib.request
 proxy = "socks4://127.0.0.1:1080"
 urllib.request.getproxies_registry = lambda: {"http": proxy, "https": proxy}
 import coach.model
-for name in ["NO_PROXY", "OLLAMA_HOST", "SSL_CERT_FILE", "SSL_CERT_DIR"]:
+print(os.environ["NO_PROXY"])
+for name in ["OLLAMA_HOST", "OLLAMA_API_KEY", "SSLKEYLOGFILE", "SSL_CERT_FILE", "SSL_CERT_DIR"]:
     print(os.environ.get(name))
 """
 
@@ -106,7 +109,7 @@ def test_wrong_network_settings_do_not_stop_the_import(settings):
         capture_output=True,
         text=True,
     )
-    assert result.stdout.split() == ["*", "None", "None", "None"], result.stderr
+    assert result.stdout.split() == ["*"] + ["None"] * 5, result.stderr
 
 
 @pytest.mark.parametrize(

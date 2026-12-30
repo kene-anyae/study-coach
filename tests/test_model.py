@@ -350,8 +350,16 @@ def test_ollama_problem_is_not_tried_again(ask, answer, words):
         httpx.Response(500, json="out of memory"),
         httpx.Response(200, json={"error": {"message": "no"}}),
         httpx.Response(500, text="[" * 100_000),
+        httpx.Response(200, text="<html>Hello</html>"),
+        httpx.Response(200, text=chunk(GOOD_GRADE)[:-10]),
     ],
-    ids=["AttributeError", "TypeError", "RecursionError"],
+    ids=[
+        "AttributeError",
+        "TypeError",
+        "RecursionError",
+        "JSONDecodeError, html",
+        "JSONDecodeError, cut off",
+    ],
 )
 def test_reply_that_the_ollama_package_cannot_read_is_not_tried_again(ask, answer):
     # The ids name the error that the package raises.

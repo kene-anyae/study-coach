@@ -295,9 +295,9 @@ class Grade(BaseModel):
 - **Writing a question**: the coach stops with exit code 5. Nothing is lost, and the next start tries again.
 - **Grading**: the coach does not stop, or one strange answer could block the topic forever. It returns `correct=False` with this explanation, and the student decides as usual: `I could not grade this answer, so it is marked as not correct for now. Compare it with your notes, and type f if you were right.`
 
-If Ollama cannot be reached, times out or returns an error, there is no retry: exit code 5. The same goes for a reply in a form that the `ollama` package cannot read.
+If Ollama cannot be reached, times out or returns an error, there is no retry: exit code 5. The same goes for a reply in a form that the `ollama` package cannot read. Valid JSON with missing or wrong fields counts as bad output.
 
-**Settings in the environment.** `import ollama` and `httpx` read proxy settings, `OLLAMA_HOST` and certificate paths, and a wrong value stops the import with an error. The coach only talks to this computer and needs none of them, so `coach/__init__.py` changes them for its own process, next to the tracing settings. It sets `NO_PROXY` to `*`, which switches off every proxy, also one from the Windows settings. It removes `OLLAMA_HOST`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+**Settings in the environment.** `import ollama` and `httpx` read proxy settings, `OLLAMA_HOST`, `OLLAMA_API_KEY`, `SSLKEYLOGFILE` and certificate paths, and a wrong value stops the import with an error. A valid key would also be sent to whatever program listens on port 11434. The coach only talks to this computer and needs none of them, so `coach/__init__.py` changes them for its own process, next to the tracing settings. It sets `NO_PROXY` to `*`, which switches off every proxy, also one from the Windows settings. It removes `OLLAMA_HOST`, `OLLAMA_API_KEY`, `SSLKEYLOGFILE`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
 
 ### Prompts
 
