@@ -237,6 +237,12 @@ def test_headings_in_a_code_block_are_text(block):
         "- ```\n## A\n```",
         "- ````\n## A\n  ```\n## B\n  ````",
         "- ```\n- ```\n## A\n  ```",
+        "- [ ] ```bash\n## A\n  ```",
+        "* [x] ```\n## A\n  ```",
+        "+ [X] ```\n## A\n      ```",
+        "- [/] ~~~\n## A\n\t~~~",
+        "1. [ ] ```\n## A\n   ```",
+        "- 1. [ ]\t```\n## A\n     ```",
     ],
     ids=[
         "minus",
@@ -250,6 +256,12 @@ def test_headings_in_a_code_block_are_text(block):
         "end without indentation",
         "shorter fence inside",
         "end after a marker is no end",
+        "empty task box",
+        "task box with x",
+        "task box with X",
+        "task box with another character and tildes",
+        "task box after a number",
+        "task box after two markers",
     ],
 )
 def test_code_block_after_a_list_marker(block):
@@ -258,9 +270,37 @@ def test_code_block_after_a_list_marker(block):
     assert notes.sections == {"Cells": block, "Plants": "Green"}
 
 
-def test_code_block_that_never_ends():
-    notes = parse("## Cells\n```\n## A\ntext\n## B")
-    assert notes.sections == {"Cells": "```\n## A\ntext\n## B"}
+@pytest.mark.parametrize("start", [" ", "  ", "   "])
+@pytest.mark.parametrize("end", ["", "   ", "    ", "\t", "  \t", "          "])
+def test_code_block_that_starts_after_spaces_ends_at_any_indentation(start, end):
+    text = f"- item\n{start}```bash\n## A\n{end}```"
+    notes = parse(f"## Cells\n{text}\n## Plants\nGreen")
+    assert notes.sections == {"Cells": text, "Plants": "Green"}
+
+
+@pytest.mark.parametrize("line", ["text", "# B", "### B", "##NoSpace", "## #", "    ## B"])
+def test_code_block_that_never_ends(line):
+    notes = parse(f"## Cells\n```\n{line}\nmore")
+    assert notes.topic == "my file"
+    assert notes.sections == {"Cells": f"```\n{line}\nmore"}
+
+
+@pytest.mark.parametrize(
+    "text, line_number, closing_line",
+    [
+        ("## Cells\n\n```\ntext\n## A\n## B\ntext", 3, "```"),
+        ("```\n## A\ntext", 1, "```"),
+        ("## Cells\n- [ ] ~~~~\n  ~~~\n## A", 2, "~~~~"),
+        ("## Cells\n```\n## A\n```\n```python\n## B", 5, "```"),
+        ("---\ntags: school\n---\n## Cells\n```\n    ```\n## A", 5, "```"),
+    ],
+    ids=["two headings", "no other heading", "in a list", "second block", "after properties"],
+)
+def test_code_block_that_never_ends_must_not_hide_a_category(text, line_number, closing_line):
+    message = error_from(parse, text)
+    assert f"Line {line_number}:" in message
+    assert "never ends" in message
+    assert f"only {closing_line} " in message
 
 
 @pytest.mark.parametrize(
@@ -273,6 +313,11 @@ def test_code_block_that_never_ends():
         "- text ```",
         "-```",
         "1 ```",
+        "- [ ] ```code in one line```",
+        "- [ ]```",
+        "- [] ```",
+        "- [ab] ```",
+        "[ ] ```",
     ],
 )
 def test_line_that_does_not_start_a_code_block(line):
@@ -300,7 +345,7 @@ def test_text_before_the_first_category(intro, has_intro):
 @pytest.mark.parametrize("mark", [b"", codecs.BOM_UTF8], ids=["no mark", "byte order mark"])
 @pytest.mark.parametrize("line_end", [b"\n", b"\r\n", b"\r"], ids=["LF", "CRLF", "CR"])
 def test_obsidian_properties_are_never_headings(save, mark, line_end):
-    text = b"---\n# comment\ntags: school\n## A\n---\n# Biology\n## Cells\nSmall"
+    text = b"---\n# comment\ntags: school\n---\n# Biology\n## Cells\nSmall"
     notes = load_notes(save(mark + text.replace(b"\n", line_end)))
     assert notes == Notes("Biology", {"Cells": "Small"}, has_intro=True)
 
@@ -310,7 +355,10 @@ def test_properties_in_utf_16(save):
     assert load_notes(save(data, "Biology.md")).topic == "Biology"
 
 
-@pytest.mark.parametrize("properties", ["---\n---", "---  \n# comment\n---\t", "---\n```\n---"])
+@pytest.mark.parametrize(
+    "properties",
+    ["---\n---", "---  \n# comment\n---\t", "---\n```\n---", "---\n# comment\n##tag\n### A\n---"],
+)
 def test_properties_end_at_the_next_line_of_dashes(properties):
     notes = parse(f"{properties}\n# Biology\n## Cells\nSmall\n---\n## Plants\nGreen\n---")
     assert notes.topic == "Biology"
@@ -319,12 +367,38 @@ def test_properties_end_at_the_next_line_of_dashes(properties):
 
 @pytest.mark.parametrize(
     "start",
-    ["---", "---\ntags: school\n----\n ---\n--- x", "\n---", " ---", "----", "Text\n---"],
-    ids=["no end", "no exact end", "second line", "indented", "4 dashes", "line under text"],
+    [
+        "---\n# Biology",
+        "---\n# Biology\n ---",
+        "---\n# Biology\n----",
+        "---\n# Biology\n--- x",
+        " ---\n# Biology\n---",
+        "----\n# Biology\n---",
+        "--- x\n# Biology\n---",
+        "\n---\n# Biology\n---",
+        "Text\n---\n# Biology\n---",
+    ],
+    ids=[
+        "no end",
+        "end is indented",
+        "end has 4 dashes",
+        "end has text",
+        "start is indented",
+        "start has 4 dashes",
+        "start has text",
+        "start in the second line",
+        "start under text",
+    ],
 )
 def test_dashes_that_do_not_start_properties(start):
-    notes = parse(f"{start}\n# Biology\n## Cells\nSmall")
+    # In properties, "# Biology" would be text, and the topic would be the name of the file.
+    notes = parse(f"{start}\n## Cells\nSmall")
     assert notes == Notes("Biology", {"Cells": "Small"}, has_intro=True)
+
+
+def test_dashes_around_a_category_are_horizontal_rules():
+    notes = parse("---\n# Biology\n## Cells\nSmall\n---\n## Plants\nGreen")
+    assert notes == Notes("Biology", {"Cells": "Small\n---", "Plants": "Green"}, has_intro=True)
 
 
 def test_horizontal_rules_later_in_the_file_are_text():
