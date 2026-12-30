@@ -27,15 +27,13 @@ LIST_MARKER = r"(?:[-*+]|[0-9]+[.)])[ \t]+(?:\[.\][ \t]+)?"
 # code block.
 FENCE_LINE = re.compile(r"( {0,3}(?:" + LIST_MARKER + r")*)(`{3,}|~{3,})")
 
-# Up to 3 spaces and no tab, then the first visible character.
-SMALL_INDENTATION = re.compile(r" {0,3}\S")
-
 
 @dataclass(frozen=True)
 class Notes:
     topic: str
     sections: dict[str, str]  # category -> text, in file order
     has_intro: bool  # there is text before the first ##
+    title_in_properties: str | None = None  # a # line there, if the topic is the file name
 
     def text_for(self, category: str) -> str:
         """Return the text of a category. Mastery API may spell its name in another case."""
@@ -58,7 +56,7 @@ class Fence:
 
     line_number: int  # the first line is 1
     marks: str  # the backticks or tildes
-    at_line_start: bool  # no spaces or list marker before them
+    column: int  # how far to the right they stand, 0 at the start of the line
 
 
 def load_notes(path: Path) -> Notes:
@@ -122,6 +120,7 @@ def parse_notes(text: str, file_topic: str) -> Notes:
     topic_headings = [heading for heading in headings if heading.level == 1]
     categories = [heading for heading in headings if heading.level == 2]
 
+    title_in_properties = None
     if topic_headings:
         # Only the first one is the topic. The others are ordinary text.
         topic_heading = topic_headings[0]
@@ -131,6 +130,7 @@ def parse_notes(text: str, file_topic: str) -> Notes:
         lines[topic_heading.line_number - 1] = ""
     else:
         topic = topic_from_file_name(file_topic)
+        title_in_properties = find_title_in_properties(lines)
 
     check_categories(categories)
     intro_lines = lines[: categories[0].line_number - 1]
@@ -138,6 +138,7 @@ def parse_notes(text: str, file_topic: str) -> Notes:
         topic=topic,
         sections=read_sections(lines, categories),
         has_intro=any(line.strip() for line in intro_lines),
+        title_in_properties=title_in_properties,
     )
 
 
@@ -178,6 +179,15 @@ def count_property_lines(lines: list[str]) -> int:
     return 0
 
 
+def find_title_in_properties(lines: list[str]) -> str | None:
+    """Return a # line of the properties. The student may have meant it as the topic."""
+    for line in lines[: count_property_lines(lines)]:
+        heading = read_heading(line, line_number=0)  # only the name matters here
+        if heading is not None:
+            return heading.name
+    return None
+
+
 def find_fence(line: str, line_number: int) -> Fence | None:
     """Return the start of a code block, or None if no block starts on this line."""
     match = FENCE_LINE.match(line)
@@ -190,17 +200,26 @@ def find_fence(line: str, line_number: int) -> Fence | None:
     # would be lost.
     if "`" in marks and "`" in rest_of_line:
         return None
-    return Fence(line_number=line_number, marks=marks, at_line_start=before == "")
+    return Fence(line_number=line_number, marks=marks, column=count_columns(before))
+
+
+def count_columns(text: str) -> int:
+    """Return how wide the text is. In Markdown, a tab goes on to the next multiple of 4."""
+    return len(text.expandtabs(4))
+
+
+def count_indentation(line: str) -> int:
+    """Return how wide the spaces and tabs at the start of the line are."""
+    return count_columns(line[: len(line) - len(line.lstrip(" \t"))])
 
 
 def ends_code_block(line: str, fence: Fence) -> bool:
     """Say whether the line has only the character of the fence, at least as many times."""
-    # After spaces or a list marker, the block is probably part of a list. Its end is indented as
-    # far as the list, so any indentation is fine. Elsewhere, 4 spaces or a tab mean that the
-    # line still belongs to the code.
-    if fence.at_line_start and SMALL_INDENTATION.match(line) is None:
+    # A line that stands 4 or more columns further to the right than the start belongs to the
+    # code, for example to a docstring.
+    if count_indentation(line) >= fence.column + 4:
         return False
-    marks = line.strip()
+    marks = line.strip(" \t")
     return len(marks) >= len(fence.marks) and set(marks) == {fence.marks[0]}
 
 
@@ -208,10 +227,13 @@ def check_block_without_end(lines: list[str], fence: Fence) -> None:
     """Raise NotesError if a code block that never ends hides a category."""
     # Line numbers start at 1 and list positions at 0, so this starts after the fence.
     if any(is_category(line) for line in lines[fence.line_number :]):
-        raise NotesError(
+        message = (
             f"Line {fence.line_number}: the code block that starts here never ends, so the "
             f"## headings after it would be lost. Add a line with only {fence.marks} after the code."
         )
+        if fence.column > 0:
+            message += f" Indent it as far as the {fence.marks} in line {fence.line_number}."
+        raise NotesError(message)
 
 
 def is_category(line: str) -> bool:

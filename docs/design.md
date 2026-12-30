@@ -194,9 +194,9 @@ Two checks come before anything is written, so a file that fails one of them sta
 
 A killed program can leave its newest changes in a second file, `sessions.sqlite-wal`. SQLite would move them into the first one when it is closed. If the coach cannot use the file, it prevents that.
 
-**Damage inside the saved state.** `quick_check` does not look into what LangGraph has saved. So any error while `run_session` reads the saved session also means that the file is damaged: exit code 7, and the file stays as it is. No node runs at that moment, so the error cannot come from exercises 1 to 3. A wrong exercise 4 could cause one, so `study()` first checks that the graph uses the given checkpointer. Damage that still looks like a valid state can only show later, as an error with exit code 1. Its hint says to delete the session file.
+**Damage inside the saved state.** `quick_check` does not look into what LangGraph has saved. So any error while `run_session` reads the saved session also means that the file is damaged: exit code 7, and the file stays as it is. No node runs at that moment, so the error cannot come from exercises 1 to 3. A wrong exercise 4 could cause one, so `study()` first checks that the graph uses the given checkpointer. It compares the database connection and not the object: with the security setting `LANGGRAPH_STRICT_MSGPACK=true`, LangGraph keeps a copy of the checkpointer, and the copy has the same connection. The tests of exercise 4 compare the `storage` of an `InMemorySaver` for the same reason. Damage that still looks like a valid state can only show later, as an error with exit code 1. Its hint says to delete the session file.
 
-The error for a second coach has `sqlite_errorname == "SQLITE_BUSY"`. Any other `sqlite3.Error` here means that the file cannot be used. An `sqlite3.Error` during the session, for example because the disk is full, also ends the coach with exit code 7 and the path of the file.
+The error for a second coach has `sqlite_errorname == "SQLITE_BUSY"`. The database of another program gives the same error while that program is using it, so the message also names `COACH_SESSIONS`. Any other `sqlite3.Error` here means that the file cannot be used. An `sqlite3.Error` during the session, for example because the disk is full, also ends the coach with exit code 7 and the path of the file.
 
 `run_session` looks at `graph.get_state(config)` to decide how to start:
 
@@ -237,10 +237,10 @@ A heading is a line with up to 3 spaces, then `#` or `##`, then at least one spa
 | No `#` heading | The topic is the file name without its last extension |
 | A second `#` heading, `###` and deeper, `##NoSpace`, or `##` with no text or only `#` characters | Ordinary text of the current section |
 | Any heading inside a code block | Ordinary text. A block starts at a line that begins with 3 or more backticks or tildes, also after list markers such as `- `, `* ` or `1. `, and after a task box such as `- [ ] `. It ends at a line with only the same character, at least as many |
-| A code block that never ends | It runs to the end of the file. If a `##` heading would be lost in it, that is an error with the line where the block starts, because categories must never vanish without a message. If a later code block happens to close it, the headings in between are code, exactly as Obsidian shows them |
-| End of a code block, indented | If the block starts at the very beginning of its line: up to 3 spaces, and more spaces or a tab do not end it. If it starts after spaces or a list marker, it is probably part of a list, and any indentation ends it |
+| A code block that never ends | It runs to the end of the file. If a `##` heading would be lost in it, that is an error with the line where the block starts, because categories must never vanish without a message. If a later code block happens to close it, the headings in between are code, exactly as Obsidian shows them. Code blocks in lists have [rare cases](#code-blocks-in-lists) where this goes wrong |
+| End of a code block, indented | A line that stands 4 or more columns further to the right than the start of the block does not end it. It is code, for example in a docstring. Any smaller indentation ends the block, also in a list |
 | Code on one line, such as ```` ```x = 1``` ```` | Does not start a block |
-| Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---`, or with a `##` heading in between, they are not properties: the first line is then a horizontal rule |
+| Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---`, or with a `##` heading in between, they are not properties: the first line is then a horizontal rule. If the topic is the file name although there is another `# Title` in the properties, the coach says so, see [Opening the topic](#opening-the-topic) |
 | Line indented by 4 or more spaces | Ordinary text |
 | Text before the first `##`, including Obsidian properties | Not used for questions. The coach says so once at the start |
 | No `##` heading | Error |
@@ -250,7 +250,19 @@ A heading is a line with up to 3 spaces, then `#` or `##`, then at least one spa
 | Section with no text | Error, with the line number. Its questions could never be written, so the topic could never be mastered |
 | Very long section | Split into parts, see below |
 
-All problems are found before anything is created in Mastery API, because a topic can never be changed or deleted there.
+All problems in this table are found before anything is created in Mastery API, because a topic can never be changed or deleted there.
+
+### Code blocks in lists
+
+In Markdown, a `##` heading without indentation ends a list, and with it every code block in the list. The coach does not follow the rules for lists. It only looks for the end of the block. That is simple, and right for most notes. In rare cases it reads them wrongly, for example:
+
+- **A block has no end, and a later block follows.** A line of the later block then ends the first one.
+- **A block starts after 4 or more spaces or a tab.** The start then looks like text. A `##` line in the code can become a category. If the end has 3 spaces or fewer, it looks like the start of a new block.
+- **The code has a `##` line that is further to the left than the text of the list item.** Markdown shows a heading, the coach reads code.
+
+The coach then often stops with the error above, but its line number can point to a later block. If the lines happen to pair up, there is no message, and a category is missing or there is one too many. The coach shows all categories before the first question, so the mistake can be seen there. By then the topic exists and cannot be changed, so the corrected notes need a new `#` heading.
+
+An exact answer needs the indentation of every list item. A version with extra checks for the first two cases was built and dropped: it added more than 100 lines to a file of about 330, and it refused some correct notes.
 
 **Long sections.** `split_into_parts` cuts a section into parts of at most 4,000 characters. It adds whole lines while they fit, then starts a new part. A single longer line is cut every 4,000 characters. Parts that are only blank are dropped. `write_question` uses part number `answered % number_of_parts`, where `answered` is that category's count. With 3 parts, answers 0, 1, 2, 3 use parts 0, 1, 2, 0.
 
@@ -259,7 +271,7 @@ All problems are found before anything is created in Mastery API, because a topi
 `open_topic` runs at every start, before the session continues. Names are compared trimmed and with `casefold()`. The order of categories does not matter.
 
 1. `GET /progress?topic=<name>`.
-2. **404 `topic_not_found`**: drop a saved session of this topic (see [Sessions](#sessions)), then `POST /topics` with all categories, then `GET /progress` again. The session goes first, so a kill or an error in between does not leave the old session next to a new topic.
+2. **404 `topic_not_found`**: drop a saved session of this topic (see [Sessions](#sessions)), say so if the notes have another title in the properties, then `POST /topics` with all categories, then `GET /progress` again. The session goes first, so a kill or an error in between does not leave the old session next to a new topic.
 3. **200, same categories**: continue with the existing results. The screen shows names as first created.
 4. **200, different categories**: stop with exit code 3 and change nothing, neither in the API nor in the session:
 
@@ -405,6 +417,7 @@ Writing a question about Calvin cycle...
 - An existing topic shows `Topic: Photosynthesis` without `(new)`. A saved session adds the line `Continuing where you stopped.`
 - `Starting Mastery API...` appears only if the coach starts it.
 - If there is text before the first `##`: `Note: text before the first ## heading is not used for questions.`
+- If the notes have no `#` heading but a `# Title` between two lines of `---` at the top, and it is not the same as the file name, these lines come just before a new topic is created: `Note: "# Title" stands between two lines of ---, so it is not the topic.` and `The topic is the file name. To change that, move the title below the second ---.`
 - `Score` is the API's `score` with one decimal and `%`, or `-` for `null`. Names longer than 40 characters are cut and end with `...` in the table only.
 - At the end, the table is shown again with `You have mastered Photosynthesis!`, exit code 0. A topic that is already mastered goes straight there.
 
@@ -458,8 +471,8 @@ Errors go to stderr as `Error: ` plus a message, without a traceback. Every expe
 | 6 | | Port 8000 is used by another program | `8000` |
 | 6 | | Mastery API did not start | the path of `mastery-api.log` |
 | 6 | | Connection lost, no reply within 15 seconds (a write there can wait 12.5), or an unexpected status | the API's message if there is one, and `Run the same command` |
-| 7 | `SessionError` | Another coach is running | `already running` |
-| 7 | | `sessions.sqlite` cannot be opened, is damaged or is not a database | the path |
+| 7 | `SessionError` | Another coach is running, or another program is using its database | `already running`, the path, `COACH_SESSIONS` |
+| 7 | | `sessions.sqlite` cannot be opened, is damaged or is not a database | the path, `COACH_SESSIONS` |
 | 7 | | The file is the database of another program | the path, `COACH_SESSIONS` |
 | 7 | | A database error during the session, for example a full disk | the path |
 
@@ -664,6 +677,7 @@ class Notes:
     topic: str
     sections: dict[str, str]           # category -> text, in file order
     has_intro: bool                    # there is text before the first ##
+    title_in_properties: str | None = None   # a # line there, if the topic is the file name
     def text_for(self, category: str) -> str: ...   # ignores case
 
 def load_notes(path: Path) -> Notes: ...

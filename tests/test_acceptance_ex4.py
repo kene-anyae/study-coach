@@ -5,6 +5,7 @@ graph that build_graph makes, change its plan just before it is compiled, and ch
 tests of exercise 4 notice it and say what is wrong. The tests of the lesson always run.
 """
 
+import copy
 import re
 
 import pytest
@@ -165,6 +166,16 @@ def test_ac8_a_graph_without_the_given_checkpointer_fails(results, other):
     for message in failures.values():
         assert "checkpointer that build_graph was given" in message
         assert "compile" in message
+
+
+@needs_solutions
+def test_ac8_a_copy_of_the_given_checkpointer_passes(results):
+    """LangGraph makes one if the environment variable LANGGRAPH_STRICT_MSGPACK is true."""
+
+    def with_a_copy(options):
+        return {**options, "checkpointer": copy.copy(options["checkpointer"])}
+
+    assert results(compile_options=with_a_copy) == {}
 
 
 @needs_solutions

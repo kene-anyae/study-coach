@@ -271,11 +271,52 @@ def test_code_block_after_a_list_marker(block):
 
 
 @pytest.mark.parametrize("start", [" ", "  ", "   "])
-@pytest.mark.parametrize("end", ["", "   ", "    ", "\t", "  \t", "          "])
-def test_code_block_that_starts_after_spaces_ends_at_any_indentation(start, end):
+@pytest.mark.parametrize("end", ["", "   ", "    ", "\t", "  \t"])
+def test_code_block_that_starts_after_spaces_can_end_with_another_indentation(start, end):
     text = f"- item\n{start}```bash\n## A\n{end}```"
     notes = parse(f"## Cells\n{text}\n## Plants\nGreen")
     assert notes.sections == {"Cells": text, "Plants": "Green"}
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        '- ```python\n  def f():\n      """\n      ```\n      f()\n      ```\n      """\n  ```',
+        "- ```\n      ```\n  # A\n  ## B\n  ```",
+        "- ```\n      ```\n```",
+        "- item\n  ```\n      ```\n  ```",
+        "1. ```\n       ```\n   ```",
+        "-\t~~~\n\t\t~~~\n  ~~~",
+        "- [ ] ```\n          ```\n  ```",
+    ],
+    ids=[
+        "docstring",
+        "one line, then headings in the code",
+        "end without indentation",
+        "block below the text of the item",
+        "number",
+        "tabs and tildes",
+        "task box",
+    ],
+)
+def test_line_far_to_the_right_does_not_end_a_code_block_in_a_list(block):
+    text = f"## Cells\n{block}\n## Plants\nGreen\n```\n## A\n```\n## Animals\nMany"
+    notes = parse(text)
+    assert notes.topic == "my file"
+    assert list(notes.sections) == ["Cells", "Plants", "Animals"]
+    assert notes.sections["Cells"] == block
+
+
+def test_line_with_no_break_spaces_does_not_end_a_code_block():
+    # Code that was copied from a website can contain them. In Markdown, they are ordinary text.
+    text = "```python\ndef f():\n\u00a0\u00a0```\n```"
+    notes = parse(f"## Cells\n{text}\n## Plants\nGreen\n```\nx\n```")
+    assert list(notes.sections) == ["Cells", "Plants"]
+
+
+def test_line_that_is_only_3_spaces_further_to_the_right_ends_a_code_block():
+    notes = parse("## Cells\n- ```\n     ```\n  ## Plants\nGreen")
+    assert list(notes.sections) == ["Cells", "Plants"]
 
 
 @pytest.mark.parametrize("line", ["text", "# B", "### B", "##NoSpace", "## #", "    ## B"])
@@ -301,6 +342,30 @@ def test_code_block_that_never_ends_must_not_hide_a_category(text, line_number, 
     assert f"Line {line_number}:" in message
     assert "never ends" in message
     assert f"only {closing_line} " in message
+
+
+@pytest.mark.parametrize(
+    "later", ["```\ncode\n```", "```python\ncode\n```", "- ```\n  code\n  ```"]
+)
+@pytest.mark.parametrize(
+    "block",
+    ["- ```\n## A\n  ```", "- ```\ncode\n## A\n# B\n```", "text\n   ```\n   code\n## A\n   ```"],
+    ids=["in a list", "in a list without indentation", "not in a list"],
+)
+def test_code_block_with_its_own_end_can_contain_a_heading(block, later):
+    notes = parse(f"## Cells\n{block}\n## Plants\nGreen\n{later}\n## Animals\nMany")
+    assert list(notes.sections) == ["Cells", "Plants", "Animals"]
+
+
+def test_code_block_in_a_list_that_ends_too_far_to_the_right():
+    message = error_from(parse, "## Cells\n- ```\n  code\n      ```\n## Plants\nGreen")
+    assert "Line 2:" in message
+    assert "never ends" in message
+    assert "Indent it as far as the ``` in line 2." in message
+
+
+def test_code_block_at_the_start_of_a_line_brings_no_hint_about_the_indentation():
+    assert "Indent" not in error_from(parse, "## Cells\n```\n    ```\n## Plants\nGreen")
 
 
 @pytest.mark.parametrize(
@@ -363,6 +428,22 @@ def test_properties_end_at_the_next_line_of_dashes(properties):
     notes = parse(f"{properties}\n# Biology\n## Cells\nSmall\n---\n## Plants\nGreen\n---")
     assert notes.topic == "Biology"
     assert notes.sections == {"Cells": "Small\n---", "Plants": "Green\n---"}
+
+
+@pytest.mark.parametrize(
+    "text, title",
+    [
+        ("---\n# Biology\n---\n", "Biology"),
+        ("---\ntags: school\n  # Biology #\n# Second\n---\n", "Biology"),
+        ("---\ntags: school\n---\n", None),
+        ("---\n# comment\n---\n# Biology\n", None),
+        ("```\n# Biology\n```\n", None),
+        ("", None),
+    ],
+    ids=["title", "between others", "no title", "other topic", "code block", "no properties"],
+)
+def test_title_in_the_properties_is_kept_if_the_topic_is_the_file_name(text, title):
+    assert parse(f"{text}## Cells\nSmall").title_in_properties == title
 
 
 @pytest.mark.parametrize(

@@ -25,7 +25,7 @@ You need Windows, [Git](https://git-scm.com/download/win), [Python 3.14](https:/
 
 If the Python installer offers to add Python to the PATH, say yes. Then open a new PowerShell window and run `python --version`. It must show 3.14.
 
-Both projects are private for now, so Git asks you to sign in to GitHub, and you need access to both.
+If a project is still private, Git asks you to sign in to GitHub, and you need access to it.
 
 Run these in PowerShell, in the folder where you keep your projects. The two projects must be next to each other, because the coach looks for Mastery API there.
 
@@ -56,7 +56,7 @@ git switch reference-solution
 .venv\Scripts\python -m coach notes\sample.md
 ```
 
-The first question can take a minute, while the model loads. After that, a question or a grade takes one or two seconds on a laptop with an NVIDIA RTX 4050. The coach starts Mastery API by itself and stops it again at the end. Quit with `/quit`, and go back to your own version before you start with the exercises:
+The first question can take a minute, while the model loads. After that, a question or a grade takes one or two seconds on a laptop with an NVIDIA RTX 4050. The coach starts Mastery API by itself and stops it again at the end. While the coach runs, you can open http://127.0.0.1:8000 in your browser to see your progress in all topics. Quit with `/quit`, and go back to your own version before you start with the exercises:
 
 ```powershell
 git switch main
