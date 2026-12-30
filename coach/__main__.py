@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 try:
-    from langgraph.checkpoint.base import BaseCheckpointSaver
+    from langgraph.checkpoint.sqlite import SqliteSaver
 
     from coach.errors import CoachError, ExerciseError
     from coach.mastery import MasteryApi, open_topic
@@ -74,12 +74,8 @@ def run_coach(notes_path: Path, model_name: str) -> None:
         check_ollama(model_name)
         api = MasteryApi()
         with mastery_server(api, MASTERY_FOLDER, MASTERY_LOG, on_start=show_starting):
-            # If the topic is new but has a session, the student has deleted mastery.db to start
-            # again from zero. That session could ask about a heading that the notes no longer
-            # have. Drop it before the topic is created: if the coach stops in between, the next
-            # start finds no topic and gets here again.
             progress, is_new = open_topic(
-                api, notes, on_create=lambda: saver.delete_thread(session_id(notes.topic))
+                api, notes, on_create=lambda: prepare_new_topic(notes, saver)
             )
             screen = Screen()
             show_start(notes, progress, is_new, screen)
@@ -107,6 +103,22 @@ def show_starting() -> None:
     print("Starting Mastery API...")
 
 
+def prepare_new_topic(notes: Notes, saver: SqliteSaver) -> None:
+    """Do what has to come just before a new topic is created."""
+    # If the topic is new but has a session, the student has deleted mastery.db to start again
+    # from zero. That session could ask about a heading that the notes no longer have. Drop it
+    # before the topic is created: if the coach stops in between, the next start finds no topic
+    # and gets here again.
+    saver.delete_thread(session_id(notes.topic))
+
+    if notes.title_in_properties is not None:
+        print(
+            f'Note: "# {notes.title_in_properties}" stands between two lines of ---, so it is not '
+            "the topic.\n"
+            "The topic is the file name. To change that, move the title below the second ---."
+        )
+
+
 def show_start(notes: Notes, progress: Progress, is_new: bool, screen: Screen) -> None:
     """Show the topic, and the results so far."""
     print(f"Topic: {progress['topic']}{' (new)' if is_new else ''}")
@@ -117,7 +129,7 @@ def show_start(notes: Notes, progress: Progress, is_new: bool, screen: Screen) -
         screen.show_progress(progress)
 
 
-def study(nodes: Nodes, saver: BaseCheckpointSaver, topic: str, screen: Screen) -> None:
+def study(nodes: Nodes, saver: SqliteSaver, topic: str, screen: Screen) -> None:
     """Connect the graph and run the session."""
     try:
         # Imported here and not at the top, so a mistake in an exercise breaks only the tests that
@@ -125,8 +137,9 @@ def study(nodes: Nodes, saver: BaseCheckpointSaver, topic: str, screen: Screen) 
         from exercises.ex4_build_graph import build_graph
 
         graph = build_graph(nodes, saver)
-        if graph.checkpointer is not saver:
-            # Without this check, run_session() could blame the session file for the mistake.
+        # Without this check, run_session() could blame the session file for the mistake.
+        # LangGraph may keep a copy of the saver, but the copy has the same connection.
+        if getattr(graph.checkpointer, "conn", None) is not saver.conn:
             raise RuntimeError("The graph does not use the checkpointer that build_graph got.")
         is_mastered = run_session(graph, topic, screen)
     except KeyboardInterrupt:  # Ctrl+C while the coach was working, not at a question

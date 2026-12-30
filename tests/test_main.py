@@ -3,6 +3,7 @@
 A small graph stands in for exercise 4, so these tests also run while the exercises are untouched.
 """
 
+import copy
 import io
 import sqlite3
 import subprocess
@@ -12,6 +13,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 
@@ -176,6 +178,26 @@ def test_text_before_the_first_category_is_mentioned(coach, tmp_path):
     notes = tmp_path / "with intro.md"
     notes.write_text("# Biology\nMy notes.\n## Cells\nText.\n## Plants\nText.", encoding="utf-8")
     assert coach(notes)[1].count(message) == 1
+
+
+def test_a_title_in_the_properties_is_mentioned_before_the_topic_is_created(
+    coach, api, tmp_path, monkeypatch
+):
+    note = 'Note: "# Biology" stands between two lines of ---, so it is not the topic.\n'
+    notes = tmp_path / "my notes.md"
+    notes.write_text(f"---\n# Biology\n---\n{NOTES[NOTES.index('##'):]}", encoding="utf-8")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api, "create_topic", raises(MasteryError("The connection was lost.")))
+        exit_code, out, err = coach(notes)
+    assert (exit_code, api.topic) == (6, None)
+    assert out.startswith(note)
+
+    out = coach(notes)[1]
+    assert out.startswith(note)
+    assert "The topic is the file name." in out
+    assert "\nTopic: my notes (new)\n" in out
+    assert "# Biology" not in coach(notes)[1]  # the topic exists now, so there is nothing to change
 
 
 def test_a_mastered_topic_goes_straight_to_the_end(coach, api):
@@ -373,6 +395,20 @@ def test_a_second_coach(coach, steps, tmp_path):
     assert steps == ["exercise"] * 4
 
 
+def test_the_database_of_another_program_that_is_in_use(coach, steps, tmp_path):
+    path = tmp_path / "sessions.sqlite"
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute("CREATE TABLE topics (name TEXT)")
+        connection.execute("BEGIN EXCLUSIVE")
+        exit_code, out, err = coach()
+    assert (exit_code, out) == (7, "")
+    assert "already running" in err
+    assert str(path) in err
+    assert "another program uses this file" in err
+    assert "COACH_SESSIONS" in err
+    assert steps == ["exercise"] * 4
+
+
 def test_a_broken_session_file(coach, steps, tmp_path):
     path = tmp_path / "sessions.sqlite"
     path.write_text("These are my notes, not a database.")
@@ -466,6 +502,19 @@ def test_a_bug_shows_where_it_happened(coach, monkeypatch):
         coach()
 
 
+def test_a_copy_of_the_checkpointer_is_accepted(coach, monkeypatch):
+    """LangGraph makes one if the environment variable LANGGRAPH_STRICT_MSGPACK is true."""
+
+    def build_with_a_copy(nodes, checkpointer):
+        return graph_with_one_question(nodes, copy.copy(checkpointer))
+
+    monkeypatch.setattr("exercises.ex4_build_graph.build_graph", build_with_a_copy)
+    exit_code, out, err = coach()
+    assert (exit_code, err) == (0, "")
+    assert out.endswith(STOPPED)
+    assert "Continuing where you stopped." in coach()[1]
+
+
 # A mistake in an exercise
 
 
@@ -536,9 +585,16 @@ def graph_that_ends_at_once(nodes, checkpointer):
         (raises(ValueError("Found edge ending at unknown node")), ValueError),
         (lambda nodes, checkpointer: None, AttributeError),
         (lambda nodes, checkpointer: graph_with_one_question(nodes, None), RuntimeError),
+        (lambda nodes, checkpointer: graph_with_one_question(nodes, InMemorySaver()), RuntimeError),
         (graph_that_ends_at_once, RuntimeError),
     ],
-    ids=["an error", "nothing returned", "no checkpointer", "a graph that ends too early"],
+    ids=[
+        "an error",
+        "nothing returned",
+        "no checkpointer",
+        "another checkpointer",
+        "a graph that ends too early",
+    ],
 )
 def test_a_wrong_exercise_4_brings_the_hint(coach, tmp_path, monkeypatch, build_graph, error):
     monkeypatch.setattr("exercises.ex4_build_graph.build_graph", build_graph)

@@ -91,7 +91,9 @@ def session_error(path: Path, error: sqlite3.Error) -> SessionError:
     # Not every error has this name. SQLITE_BUSY means that another program has the lock.
     if getattr(error, "sqlite_errorname", "").startswith("SQLITE_BUSY"):
         return SessionError(
-            f"The coach is already running. Close the other window first.\n(It uses {path})"
+            f"The coach is already running. Close the other window first.\n(It uses {path})\n"
+            "If no other coach is running, another program uses this file, and you can set the "
+            "environment variable COACH_SESSIONS to another path."
         )
     return SessionError(
         f"The session file {path} cannot be used: {error}.\n"
