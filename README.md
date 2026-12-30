@@ -1,5 +1,7 @@
 # Study Coach
 
+> **Beta.** An experiment that works from start to finish, but has only been tested on Windows. Things can still change.
+
 A study coach for the terminal, built with [LangGraph](https://docs.langchain.com/oss/python/langgraph/overview). It asks you questions about your own notes, one at a time, and keeps going back to your weak spots until you have mastered the topic.
 
 It runs on a local AI model, so it is free and your notes stay on your computer.
@@ -24,8 +26,6 @@ Saved as not correct. Light reactions: 0 of 1 correct.
 You need Windows, [Git](https://git-scm.com/download/win), [Python 3.14](https://www.python.org/downloads/release/python-31410/) and [Ollama](https://ollama.com/download). The model needs 3.3 GB of disk space, and about 4 GB of free memory while it runs.
 
 If the Python installer offers to add Python to the PATH, say yes. Then open a new PowerShell window and run `python --version`. It must show 3.14.
-
-If a project is still private, Git asks you to sign in to GitHub, and you need access to it.
 
 Run these in PowerShell, in the folder where you keep your projects. The two projects must be next to each other, because the coach looks for Mastery API there.
 
