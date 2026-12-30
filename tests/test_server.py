@@ -108,10 +108,10 @@ def assert_no_process_left(log_path):
         time.sleep(0.02)
 
 
-def start_error(api, folder, log_path):
+def start_error(api, folder, log_path, on_start=lambda: None):
     """Check that the server does not start, and return the message."""
     with pytest.raises(MasteryError) as caught:
-        with mastery_server(api, folder, log_path):
+        with mastery_server(api, folder, log_path, on_start):
             pytest.fail("The block ran without a server.")
     return str(caught.value)
 
@@ -175,6 +175,45 @@ def test_leaves_a_running_server_alone(no_process, monkeypatch, tmp_path, log_pa
     assert entered
     assert stopped == []
     assert not log_path.exists()
+
+
+def test_on_start_is_called_once_just_before_the_process_starts(install, log_path, monkeypatch):
+    folder = install(SILENT_SERVER)
+    start_process = subprocess.Popen
+    events = []
+
+    def note_and_start(*arguments, **options):
+        events.append("process")
+        return start_process(*arguments, **options)
+
+    monkeypatch.setattr(subprocess, "Popen", note_and_start)
+    # The second check fails, so the coach has to ask again. That must not count as a new start.
+    api = FakeApi(False, False, True)
+    with mastery_server(api, folder, log_path, on_start=lambda: events.append("on_start")):
+        wait_until_started(log_path)
+    assert events == ["on_start", "process"]
+    assert_no_process_left(log_path)
+
+
+def test_on_start_is_not_called_when_a_server_already_runs(no_process, tmp_path, log_path):
+    calls = []
+    with mastery_server(FakeApi(True), tmp_path, log_path, on_start=lambda: calls.append(1)):
+        pass
+    assert calls == []
+
+
+def test_on_start_is_not_called_when_starting_is_refused(install, tmp_path, log_path):
+    calls = []
+
+    def on_start():
+        calls.append(1)
+
+    other_program = FakeApi(MasteryError("Another program is using port 8000."))
+    start_error(other_program, tmp_path, log_path, on_start)
+    start_error(FakeApi(False), tmp_path / "missing", log_path, on_start)
+    # The path of the log is a folder, so the log cannot be written.
+    start_error(FakeApi(False), install(SILENT_SERVER), tmp_path, on_start)
+    assert calls == []
 
 
 def test_does_not_start_when_another_program_uses_the_port(no_process, tmp_path, log_path):
