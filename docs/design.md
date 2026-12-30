@@ -169,7 +169,7 @@ Two copies of the coach cannot cause this, because only one can run at a time (s
 
 ## Sessions
 
-- **Identity.** A session belongs to a topic, not to a file: `thread_id = topic.casefold()`. Mastery API finds topics the same way. If the topic was only just created in Mastery API, a saved session of it is out of date, for example because the student has deleted `mastery.db` to start from zero. It could ask about a heading that no longer exists, so the coach drops it and starts a new one.
+- **Identity.** A session belongs to a topic, not to a file: `thread_id = topic.casefold()`. Mastery API finds topics the same way. If the topic does not exist in Mastery API, a saved session of it is out of date, for example because the student has deleted `mastery.db` to start from zero. It could ask about a heading that no longer exists, so the coach drops it and starts a new one.
 - **Place.** One file, `sessions.sqlite`, in the project root, whatever the current directory is. The environment variable `COACH_SESSIONS` replaces the path if set and not empty, like `MASTERY_DB` in Mastery API.
 - **Content.** The state above, so it contains pieces of the notes and the student's answers. `*.sqlite` is git-ignored. A test with 10 categories grew by 15 MB per 100 questions.
 - **Clean up.** When the topic is mastered, `run_session` deletes its saved steps with `delete_thread`. The space is reused for the next topic. To erase everything, delete the file: only a waiting question is lost, because results live in Mastery API.
@@ -259,7 +259,7 @@ All problems are found before anything is created in Mastery API, because a topi
 `open_topic` runs at every start, before the session continues. Names are compared trimmed and with `casefold()`. The order of categories does not matter.
 
 1. `GET /progress?topic=<name>`.
-2. **404 `topic_not_found`**: `POST /topics` with all categories, then `GET /progress` again. A saved session of this topic is dropped, see [Sessions](#sessions).
+2. **404 `topic_not_found`**: drop a saved session of this topic (see [Sessions](#sessions)), then `POST /topics` with all categories, then `GET /progress` again. The session goes first, so a kill or an error in between does not leave the old session next to a new topic.
 3. **200, same categories**: continue with the existing results. The screen shows names as first created.
 4. **200, different categories**: stop with exit code 3 and change nothing, neither in the API nor in the session:
 

@@ -69,6 +69,13 @@ def good_file(path):
     return path.read_bytes()
 
 
+def damaged_list_of_tables(data):
+    """Break a column name in the text of a CREATE TABLE. SQLite quotes it in its error message,
+    and Python cannot read that message."""
+    start = data.index(b"CREATE TABLE") + 200
+    return data[:start] + b"\xff" * 20 + data[start + 20 :]
+
+
 def damaged_in_the_middle(data):
     middle = len(data) // 2
     return data[:middle] + b"\xff" * 20_000 + data[middle + 20_000 :]
@@ -82,8 +89,9 @@ def damaged_in_the_middle(data):
         lambda data: data[:4096],
         lambda data: data[: len(data) // 2],
         damaged_in_the_middle,
+        damaged_list_of_tables,
     ],
-    ids=["text", "zeros", "first page only", "first half only", "middle overwritten"],
+    ids=["text", "zeros", "first page", "first half", "middle overwritten", "list of tables"],
 )
 def test_a_broken_file_is_reported_and_not_changed(path, damage):
     broken = damage(good_file(path))

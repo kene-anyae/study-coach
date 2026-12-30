@@ -74,11 +74,13 @@ def run_coach(notes_path: Path, model_name: str) -> None:
         check_ollama(model_name)
         api = MasteryApi()
         with mastery_server(api, MASTERY_FOLDER, MASTERY_LOG, on_start=show_starting):
-            progress, is_new = open_topic(api, notes)
-            if is_new:
-                # The student may have deleted mastery.db to start again from zero. A session from
-                # before that can ask about a heading that the notes no longer have.
-                saver.delete_thread(session_id(progress["topic"]))
+            # If the topic is new but has a session, the student has deleted mastery.db to start
+            # again from zero. That session could ask about a heading that the notes no longer
+            # have. Drop it before the topic is created: if the coach stops in between, the next
+            # start finds no topic and gets here again.
+            progress, is_new = open_topic(
+                api, notes, on_create=lambda: saver.delete_thread(session_id(notes.topic))
+            )
             screen = Screen()
             show_start(notes, progress, is_new, screen)
             study(Nodes(notes, CoachModel(model_name), api), saver, progress["topic"], screen)

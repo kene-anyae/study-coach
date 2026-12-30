@@ -620,14 +620,9 @@ def damaged_after_a_kill(path):
     path.write_bytes(data[:middle] + b"\xff" * 12_000 + data[middle + 12_000 :])
 
 
-@pytest.mark.parametrize(
-    "make",
-    [damaged_after_a_kill],
-    ids=lambda make: make.__name__,
-)
-def test_ac5_a_file_that_is_refused_is_not_changed(coach, monkeypatch, make):
+def test_ac5_a_file_that_is_refused_is_not_changed(coach, monkeypatch):
     monkeypatch.setattr(program, "is_untouched", lambda number: False)
-    make(coach.sessions)
+    damaged_after_a_kill(coach.sessions)
     before = {path.name: path.read_bytes() for path in coach.folder.glob("sessions*")}
 
     assert coach.start() == 7

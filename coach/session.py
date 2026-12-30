@@ -49,7 +49,11 @@ def lock_sessions(saver: SqliteSaver, path: Path) -> None:
     connection.execute("PRAGMA locking_mode=EXCLUSIVE")
 
     # Before anything is written, because a file that we cannot use must stay as it is.
-    [first_problem] = connection.execute("PRAGMA quick_check(1)").fetchone()
+    try:
+        [first_problem] = connection.execute("PRAGMA quick_check(1)").fetchone()
+    except UnicodeDecodeError as error:
+        # The damage is in a text that SQLite quotes in its own error message.
+        raise sqlite3.DatabaseError("the list of its tables cannot be read") from error
     if first_problem != "ok":
         raise sqlite3.DatabaseError(first_problem)
     refuse_other_programs(connection, path)

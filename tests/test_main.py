@@ -144,6 +144,24 @@ def test_a_topic_that_starts_again_from_zero_drops_the_old_session(coach, api, t
     assert "Continuing" not in out
 
 
+def test_the_old_session_is_dropped_even_if_the_reply_about_the_new_topic_is_lost(
+    coach, api, monkeypatch
+):
+    coach()
+    api.topic = None
+    create_topic = api.create_topic
+
+    def create_topic_and_lose_the_reply(topic, categories):
+        create_topic(topic, categories)
+        raise MasteryError("Mastery API did not answer within 15 seconds.")
+
+    monkeypatch.setattr(api, "create_topic", create_topic_and_lose_the_reply)
+    assert coach()[0] == 6
+    exit_code, out, err = coach()
+    assert (exit_code, err) == (0, "")
+    assert "Continuing" not in out
+
+
 def test_the_topic_is_shown_as_it_was_first_created(coach, api):
     api.create_topic("BIOLOGY", ["cells", "plants"])
     out = coach()[1]
@@ -241,10 +259,13 @@ def test_where_the_files_are(monkeypatch):
 
 def test_the_order_when_everything_is_fine(coach, steps, tmp_path, monkeypatch):
     real = {name: getattr(program, name) for name in ["load_notes", "open_sessions", "open_topic"]}
-    for name, function in real.items():
-        monkeypatch.setattr(
-            program, name, lambda *a, name=name: steps.append(name) or real[name](*a)
-        )
+    for name in real:
+
+        def call(*arguments, name=name, **options):
+            steps.append(name)
+            return real[name](*arguments, **options)
+
+        monkeypatch.setattr(program, name, call)
     monkeypatch.setattr(program, "mastery_server", noting_server(steps))
 
     coach()
