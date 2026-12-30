@@ -556,7 +556,7 @@ class Basket(TypedDict, total=False):
 
 
 def test_ac5_lesson_1_is_right_about_what_sorting_does_to_the_file_on_disk(tmp_path):
-    """The lesson says that the state on disk keeps the old order. Try it with the real saver."""
+    """The lesson may not say that the state on disk keeps the old order. The real saver changes it."""
 
     def sort_in_place(state):
         state["prices"].sort()
