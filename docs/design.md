@@ -221,10 +221,11 @@ A heading is a line with up to 3 spaces, then `#` or `##`, then at least one spa
 | First `#` heading, anywhere in the file | The topic |
 | No `#` heading | The topic is the file name without its last extension |
 | A second `#` heading, `###` and deeper, `##NoSpace`, or `##` with no text or only `#` characters | Ordinary text of the current section |
-| Any heading inside a code block | Ordinary text. A block starts at a line that begins with 3 or more backticks or tildes, also after list markers such as `- `, `* ` or `1. `. It ends at a line with only the same character, at least as many. If it never ends, it runs to the end of the file |
-| End of a code block, indented | Outside a list, up to 3 spaces. More spaces or a tab do not end it. For a block that started after a list marker, any indentation ends it |
+| Any heading inside a code block | Ordinary text. A block starts at a line that begins with 3 or more backticks or tildes, also after list markers such as `- `, `* ` or `1. `, and after a task box such as `- [ ] `. It ends at a line with only the same character, at least as many |
+| A code block that never ends | It runs to the end of the file. If a `##` heading would be lost in it, that is an error with the line where the block starts, because categories must never vanish without a message |
+| End of a code block, indented | If the block starts at the very beginning of its line: up to 3 spaces, and more spaces or a tab do not end it. If it starts after spaces or a list marker, it is probably part of a list, and any indentation ends it |
 | Code on one line, such as ```` ```x = 1``` ```` | Does not start a block |
-| Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---` they are not properties |
+| Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---`, or with a `##` heading in between, they are not properties: the first line is then a horizontal rule |
 | Line indented by 4 or more spaces | Ordinary text |
 | Text before the first `##`, including Obsidian properties | Not used for questions. The coach says so once at the start |
 | No `##` heading | Error |
@@ -424,6 +425,7 @@ Errors go to stderr as `Error: ` plus a message, without a traceback. Every expe
 | 3 | | Name over 100 characters | `100` and the line number or file name |
 | 3 | | Two equal headings | the name and both line numbers |
 | 3 | | Empty section | the name and the line number |
+| 3 | | A `##` heading after a code block that never ends | the line where the block starts, `never ends` |
 | 3 | | Categories differ from the existing topic | the names, see [Opening the topic](#opening-the-topic) |
 | 4 | `ExerciseError` | An exercise is not started | its number, `python -m exercises`, `reference-solution` |
 | 5 | `ModelError` | Ollama is not installed | `https://ollama.com/download` |
