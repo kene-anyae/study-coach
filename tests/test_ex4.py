@@ -103,7 +103,9 @@ def compare(kind, expected, actual):
     lines.append(f"Compare your {kind} with the picture in the lesson.")
     if any("(conditional)" in line for line in lines):
         lines.append("(conditional) means that a function decides whether to go there.")
-    if any("-> END" in name for name in extra):
+    # An arrow to END can only come from LangGraph itself if its node has no other arrow.
+    starts = [name.split(" -> ")[0] for name in actual]
+    if any("-> END" in name and starts.count(name.split(" -> ")[0]) == 1 for name in extra):
         lines.append("LangGraph adds an arrow to END by itself if a node has no way on.")
     fail("\n".join(lines))
 

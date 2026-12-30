@@ -11,6 +11,7 @@ import sys
 
 import pytest
 
+import test_ex4
 from exercises.__main__ import main
 from exercises.status import EXERCISES, EXERCISES_FOLDER, is_untouched
 
@@ -461,6 +462,18 @@ def test_every_lesson_has_the_same_headings_and_three_closed_hints(number):
 def test_the_first_three_exercises_do_not_import_each_other(number):
     code = (EXERCISES_FOLDER / EXERCISES[number].file_name).read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import)\b.*\bex\d_", code, flags=re.MULTILINE)
+
+
+@pytest.mark.parametrize(
+    "arrows, was_added",
+    [({"a -> END"}, True), ({"a -> b", "a -> END"}, False)],
+    ids=["no way on", "next to a right arrow"],
+)
+def test_exercise_4_explains_an_arrow_only_if_langgraph_added_it(arrows, was_added):
+    with pytest.raises(pytest.fail.Exception) as caught:
+        test_ex4.compare("arrows", {"a -> b"}, arrows)
+    assert "Extra arrows:\n  a -> END\n" in str(caught.value)
+    assert ("LangGraph adds" in str(caught.value)) is was_added
 
 
 def code_blocks(number, language=""):
