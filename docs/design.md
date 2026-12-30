@@ -296,7 +296,7 @@ class Grade(BaseModel):
 
 If Ollama cannot be reached, times out or returns an error, there is no retry: exit code 5. The same goes for a reply in a form that the `ollama` package cannot read.
 
-**Settings in the environment.** `import ollama` and `httpx` read proxy settings, `OLLAMA_HOST` and certificate paths, and a wrong value stops the import with an error. The coach only talks to this computer and needs none of them, so `coach/__init__.py` removes them from its own process, next to the tracing settings: `OLLAMA_HOST`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+**Settings in the environment.** `import ollama` and `httpx` read proxy settings, `OLLAMA_HOST` and certificate paths, and a wrong value stops the import with an error. The coach only talks to this computer and needs none of them, so `coach/__init__.py` changes them for its own process, next to the tracing settings. It sets `NO_PROXY` to `*`, which switches off every proxy, also one from the Windows settings. It removes `OLLAMA_HOST`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
 
 ### Prompts
 
@@ -595,7 +595,7 @@ requirements.txt
 pytest.ini               testpaths = tests, addopts = -rs
 notes/sample.md          written for this project, see below
 coach/
-  __init__.py            switches LangSmith tracing off
+  __init__.py            switches LangSmith tracing and network settings off
   __main__.py            main(): command line, order of checks, errors to exit codes
   errors.py              CoachError and its subclasses
   notes.py               reading, headings, splitting
