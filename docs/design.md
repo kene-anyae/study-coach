@@ -294,7 +294,9 @@ class Grade(BaseModel):
 - **Writing a question**: the coach stops with exit code 5. Nothing is lost, and the next start tries again.
 - **Grading**: the coach does not stop, or one strange answer could block the topic forever. It returns `correct=False` with this explanation, and the student decides as usual: `I could not grade this answer, so it is marked as not correct for now. Compare it with your notes, and type f if you were right.`
 
-If Ollama cannot be reached, times out or returns an error, there is no retry: exit code 5.
+If Ollama cannot be reached, times out or returns an error, there is no retry: exit code 5. The same goes for a reply in a form that the `ollama` package cannot read.
+
+**Settings in the environment.** `import ollama` and `httpx` read proxy settings, `OLLAMA_HOST` and certificate paths, and a wrong value stops the import with an error. The coach only talks to this computer and needs none of them, so `coach/__init__.py` removes them from its own process, next to the tracing settings: `OLLAMA_HOST`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
 
 ### Prompts
 
@@ -400,7 +402,7 @@ Writing a question about Calvin cycle...
 | Grade | `f` or `flip` | Saves the opposite grade |
 | Grade | Anything else, also nothing | `Type s, f or /quit.` and the prompt again |
 | Both | `/quit` | Stops. Exit code 0 |
-| Any time | Ctrl+C, or the end of the input (Ctrl+Z, Enter) | Same as `/quit` |
+| Any time | Ctrl+C, or the end of the input (Ctrl+Z, Enter) | Same as `/quit`. While the model works, Windows delivers Ctrl+C only when the next piece of its reply arrives |
 
 - Commands ignore case and outer spaces. Only the exact text `/quit` is a command at the answer prompt: `quit` and `q` are answers.
 - Enter alone never saves a grade. Otherwise pasting two lines, or pressing Enter while waiting, could save a grade the student never saw.
@@ -470,7 +472,7 @@ subprocess.Popen(
 )
 ```
 
-The process inherits the environment, so `MASTERY_DB` still works. The coach repeats the check until it succeeds. It gives up after 15 seconds, or as soon as the process ends. Output goes to `mastery-api.log` in this project's root, which is overwritten each time and git-ignored (add `*.log` to `.gitignore`, because the log contains topic names).
+The process inherits the environment, so `MASTERY_DB` still works. The coach repeats the check until it succeeds, also after a wrong reply, because a server that is still starting can send one. It gives up after 15 seconds, or as soon as the process ends. A check that is still waiting at that moment finishes first, so a server that never replies can take up to 30 seconds. Output goes to `mastery-api.log` in this project's root, which is overwritten each time and git-ignored (add `*.log` to `.gitignore`, because the log contains topic names).
 
 **Stopping it.** `mastery_server` is a context manager. It stops the process in a `finally` block, and only if this run started it: `terminate()`, wait up to 5 seconds, then `kill()`. Then it waits 0.1 seconds more: in a `.venv`, `python.exe` runs the real server as a second process, which was measured to end up to 3 milliseconds later. `terminate()`, Ctrl+C, closing the window and killing the coach were each tried on this machine with a copy of Mastery API:
 
@@ -478,7 +480,7 @@ The process inherits the environment, so `MASTERY_DB` still works. The coach rep
 |---|---|
 | Finished, `/quit`, Ctrl+C, or any error | Stopped. Ctrl+C does not reach it directly, because it has its own process group |
 | Terminal window closed | Stopped by Windows, because it shares the window |
-| Coach killed in Task Manager | Keeps running. The next start finds it, uses it and leaves it running |
+| Coach killed in Task Manager, or Ctrl+C in the few milliseconds in which Windows creates the process | Keeps running. The next start finds it, uses it and leaves it running |
 
 The README gives the command for that last case:
 `Get-NetTCPConnection -LocalPort 8000 -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess }`
