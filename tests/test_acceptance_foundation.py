@@ -236,10 +236,14 @@ def test_ac1_categories_after_a_code_block_in_a_list_are_found(load, block):
 
 @pytest.mark.parametrize("block", ["```", "~~~~\n~~~", "```\n~~~"])
 def test_ac1_a_code_block_that_never_ends_runs_to_the_end(load, block):
-    notes = load(f"## A\n{block}\n## B\n# T\ntext\n", "file.md")
+    notes = load(f"## A\n{block}\n# T\ntext\n", "file.md")
     assert notes.topic == "file"
     assert names(notes) == ["A"]
-    assert "## B\n# T\ntext" in notes.text_for("A")
+    assert "# T\ntext" in notes.text_for("A")
+
+    # With a category in the block, the coach must not lose it without a message.
+    message = problem(load, f"## A\n{block}\n## B\n# T\ntext\n", "file.md")
+    assert "never ends" in message and has_number(message, 2)
 
 
 @pytest.mark.parametrize(
