@@ -227,6 +227,25 @@ def test_is_running_raises_for_another_program(reply):
     assert len(server.requests) == 1
 
 
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+@pytest.mark.parametrize(
+    "name, words",
+    [
+        ("is_running", "Another program is using http://127.0.0.1:8000"),
+        ("get_progress", "Run the same command"),
+        ("create_topic", "Run the same command"),
+        ("record_answer", "Run the same command"),
+    ],
+)
+def test_a_redirect_to_an_address_without_http_is_reported(name, words, status):
+    # httpx raises InvalidURL for this address, although it does not follow the redirect.
+    server = FakeServer(httpx.Response(status, headers={"Location": "localhost:3000"}))
+    call = getattr(MasteryApi(server), name)
+
+    assert words in mastery_error_from(call, *CALLS.get(name, ()))
+    assert len(server.requests) == 1
+
+
 def test_is_running_does_not_wait_for_a_body_that_never_ends():
     def endless_body():
         pytest.fail("The body was read.")

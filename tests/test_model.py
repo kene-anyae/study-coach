@@ -490,6 +490,23 @@ def test_another_program_uses_the_port(answer):
     assert fake.urls() == [TAGS_URL]
 
 
+@pytest.mark.parametrize("status", [301, 302, 307, 308])
+@pytest.mark.parametrize(
+    "ask, words",
+    [
+        (ask_question, "Run the same command"),
+        (ask_grade, "Run the same command"),
+        (lambda fake: check_ollama(MODEL, fake.transport), "port 11434"),
+    ],
+    ids=["ask_question", "ask_grade", "check_ollama"],
+)
+def test_a_redirect_to_an_address_without_http_is_reported(ask, words, status):
+    # httpx raises InvalidURL for this address, although it does not follow the redirect.
+    fake = FakeOllama(httpx.Response(status, headers={"Location": "localhost:3000"}))
+    assert words in error_from(ask, fake)
+    assert len(fake.requests) == 1
+
+
 # Requests stay on this computer
 
 

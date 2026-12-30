@@ -58,7 +58,9 @@ class MasteryApi:
                 )
         except httpx.ConnectError:
             return False
-        except httpx.HTTPError:
+        except (httpx.HTTPError, httpx.InvalidURL):
+            # InvalidURL is not an HTTPError. httpx raises it if the reply is a redirect to an
+            # address that it cannot read, such as "localhost:3000" without "http://".
             is_mastery_api = False
 
         if not is_mastery_api:
@@ -103,7 +105,7 @@ class MasteryApi:
             raise MasteryError(
                 f"Mastery API did not answer within {TIMEOUT_SECONDS} seconds. {RUN_AGAIN}"
             ) from error
-        except httpx.HTTPError as error:
+        except (httpx.HTTPError, httpx.InvalidURL) as error:  # InvalidURL: see is_running
             raise MasteryError(f"The connection to Mastery API was lost. {RUN_AGAIN}") from error
 
 

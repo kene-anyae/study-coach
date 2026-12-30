@@ -138,7 +138,9 @@ class CoachModel:
             raise ModelError(
                 f"Ollama sent nothing for {REPLY_TIMEOUT} seconds ({error}). {TRY_AGAIN}"
             ) from error
-        except httpx.HTTPError as error:
+        except (httpx.HTTPError, httpx.InvalidURL) as error:
+            # InvalidURL is not an HTTPError. httpx raises it if the reply is a redirect to an
+            # address that it cannot read, such as "localhost:3000" without "http://".
             raise ModelError(f"The connection to Ollama was lost ({error}). {TRY_AGAIN}") from error
         except ollama.ResponseError as error:
             message = error.error or f"HTTP status {error.status_code}"
@@ -211,7 +213,7 @@ def list_models(transport: httpx.BaseTransport | None) -> list[InstalledModel]:
         return ModelList.model_validate_json(response.content).models
     except httpx.ConnectError as error:
         raise not_reachable_error() from error
-    except (httpx.HTTPError, ValidationError) as error:
+    except (httpx.HTTPError, httpx.InvalidURL, ValidationError) as error:
         raise ModelError(
             "The program on port 11434 does not answer like Ollama. Close that program, or "
             "restart Ollama, then run the same command."
