@@ -222,7 +222,7 @@ A heading is a line with up to 3 spaces, then `#` or `##`, then at least one spa
 | No `#` heading | The topic is the file name without its last extension |
 | A second `#` heading, `###` and deeper, `##NoSpace`, or `##` with no text or only `#` characters | Ordinary text of the current section |
 | Any heading inside a code block | Ordinary text. A block starts at a line that begins with 3 or more backticks or tildes, also after list markers such as `- `, `* ` or `1. `, and after a task box such as `- [ ] `. It ends at a line with only the same character, at least as many |
-| A code block that never ends | It runs to the end of the file. If a `##` heading would be lost in it, that is an error with the line where the block starts, because categories must never vanish without a message |
+| A code block that never ends | It runs to the end of the file. If a `##` heading would be lost in it, that is an error with the line where the block starts, because categories must never vanish without a message. If a later code block happens to close it, the headings in between are code, exactly as Obsidian shows them |
 | End of a code block, indented | If the block starts at the very beginning of its line: up to 3 spaces, and more spaces or a tab do not end it. If it starts after spaces or a list marker, it is probably part of a list, and any indentation ends it |
 | Code on one line, such as ```` ```x = 1``` ```` | Does not start a block |
 | Obsidian properties: the first line of the file is `---`, up to the next line that is `---` | Ordinary text, never a heading. Without a closing `---`, or with a `##` heading in between, they are not properties: the first line is then a horizontal rule |
