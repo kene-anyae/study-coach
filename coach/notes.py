@@ -19,12 +19,13 @@ NOT_TEXT = "This is not UTF-8 or UTF-16 text. Save the notes as plain text in UT
 # Up to 3 spaces, "#" or "##", a space or tab, then the rest of the line.
 HEADING_LINE = re.compile(r" {0,3}(##?)[ \t](.*)")
 
-# What stands before each item of a list, such as "- ", "* " or "1. ".
-LIST_MARKER = r"(?:[-*+]|[0-9]+[.)])[ \t]+"
+# What stands before each item of a list, such as "- ", "* " or "1. ". A task also has a box,
+# such as "- [ ] " or "- [x] ".
+LIST_MARKER = r"(?:[-*+]|[0-9]+[.)])[ \t]+(?:\[.\][ \t]+)?"
 
 # Up to 3 spaces, then any list markers, then the 3 or more backticks or tildes that start a
 # code block.
-FENCE_LINE = re.compile(r" {0,3}((?:" + LIST_MARKER + r")*)(`{3,}|~{3,})")
+FENCE_LINE = re.compile(r"( {0,3}(?:" + LIST_MARKER + r")*)(`{3,}|~{3,})")
 
 # Up to 3 spaces and no tab, then the first visible character.
 SMALL_INDENTATION = re.compile(r" {0,3}\S")
@@ -55,8 +56,9 @@ class Heading:
 class Fence:
     """The start of a code block."""
 
+    line_number: int  # the first line is 1
     marks: str  # the backticks or tildes
-    in_list: bool  # they stand after a list marker
+    at_line_start: bool  # no spaces or list marker before them
 
 
 def load_notes(path: Path) -> Notes:
@@ -150,10 +152,13 @@ def find_headings(lines: list[str]) -> list[Heading]:
                 fence = None
             continue
 
-        fence = find_fence(line)
+        fence = find_fence(line, line_number)
         heading = read_heading(line, line_number)
         if heading is not None:
             headings.append(heading)
+
+    if fence is not None:
+        check_block_without_end(lines, fence)
     return headings
 
 
@@ -167,33 +172,52 @@ def count_property_lines(lines: list[str]) -> int:
     for line_number, line in enumerate(lines[1:], start=2):
         if line.rstrip() == "---":
             return line_number
-    # Without an end, the first line is only a horizontal rule.
+        if is_category(line):
+            break
+    # Without an end, or with a category before it, the first line is only a horizontal rule.
     return 0
 
 
-def find_fence(line: str) -> Fence | None:
+def find_fence(line: str, line_number: int) -> Fence | None:
     """Return the start of a code block, or None if no block starts on this line."""
     match = FENCE_LINE.match(line)
     if match is None:
         return None
 
-    list_markers, marks = match.groups()
+    before, marks = match.groups()
     rest_of_line = line[match.end() :]
     # ```like this``` is code inside one line. If it started a block, every heading after it
     # would be lost.
     if "`" in marks and "`" in rest_of_line:
         return None
-    return Fence(marks=marks, in_list=list_markers != "")
+    return Fence(line_number=line_number, marks=marks, at_line_start=before == "")
 
 
 def ends_code_block(line: str, fence: Fence) -> bool:
     """Say whether the line has only the character of the fence, at least as many times."""
-    # The end of a block in a list is indented as far as the list, so any indentation is fine.
-    # Elsewhere, 4 spaces or a tab mean that the line still belongs to the code.
-    if not fence.in_list and SMALL_INDENTATION.match(line) is None:
+    # After spaces or a list marker, the block is probably part of a list. Its end is indented as
+    # far as the list, so any indentation is fine. Elsewhere, 4 spaces or a tab mean that the
+    # line still belongs to the code.
+    if fence.at_line_start and SMALL_INDENTATION.match(line) is None:
         return False
     marks = line.strip()
     return len(marks) >= len(fence.marks) and set(marks) == {fence.marks[0]}
+
+
+def check_block_without_end(lines: list[str], fence: Fence) -> None:
+    """Raise NotesError if a code block that never ends hides a category."""
+    # Line numbers start at 1 and list positions at 0, so this starts after the fence.
+    if any(is_category(line) for line in lines[fence.line_number :]):
+        raise NotesError(
+            f"Line {fence.line_number}: the code block that starts here never ends, so the "
+            f"## headings after it would be lost. Add a line with only {fence.marks} after the code."
+        )
+
+
+def is_category(line: str) -> bool:
+    """Say whether the line is a ## heading."""
+    heading = read_heading(line, line_number=0)  # only the level matters here
+    return heading is not None and heading.level == 2
 
 
 def read_heading(line: str, line_number: int) -> Heading | None:
