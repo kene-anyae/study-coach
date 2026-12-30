@@ -39,6 +39,14 @@ python -m venv .venv
    git commit -m "Finish exercise 1"
    ```
 
+### Messages with a simple reason
+
+| The message contains | Reason | What to do |
+|---|---|---|
+| `ModuleNotFoundError: No module named 'coach'` | You used the Run button of your editor, so Python does not find the rest of the project | Run your exercises only with the check command |
+| `source code string cannot contain null bytes` | The file is saved as UTF-16 | Save it as UTF-8 |
+| `reading from stdin while output is captured!` | Your code in exercise 3 calls `input()` | Do not follow pytest's advice to use `-s`. Wait for the student in the way the lesson explains |
+
 ## Why the project's tests can be red
 
 `.venv\Scripts\python -m pytest` runs all tests of the project, and so does GitHub after every push.

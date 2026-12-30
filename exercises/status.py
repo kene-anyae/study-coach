@@ -1,7 +1,9 @@
 """Which exercises there are, and whether the student has started one.
 
 An exercise that is not started has its tests skipped, so the project stays green. As soon as
-it contains any code of its own, the tests run, so a mistake is never hidden behind a skip.
+it contains any code of its own, the tests run, so a mistake is not hidden behind a skip.
+The only exception is an added import. If it is wrong, that shows as soon as the student
+deletes the first `raise` line.
 """
 
 import ast

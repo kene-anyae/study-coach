@@ -8,6 +8,15 @@ from fakes import needs_exercises
 
 pytestmark = needs_exercises(1)
 
+# The three rules of the lesson. A test that fails names the one that was broken.
+RULE_1 = "rule 1: take the category with the most answers needed."
+RULE_2 = "rule 2: if several need the same number, take the one with the fewest answers so far."
+RULE_3 = (
+    "rule 3: if several need the same number and have the same number of\n"
+    "answers so far, take the one that comes first in the list.\n"
+    "Correct and wrong answers both count as answers."
+)
+
 
 def category(name, correct, answered):
     score = round(100 * correct / answered, 1) if answered else None
@@ -27,8 +36,8 @@ def state_with(categories):
     }
 
 
-def check(categories, expected_name):
-    """Run the student's function and explain the difference if it chose something else."""
+def check(categories, expected_name, rule):
+    """Run the student's function and explain the difference if it returned something else."""
     # Imported here and not at the top, so a mistake in the file breaks only these tests.
     from exercises.ex1_pick_category import pick_category
 
@@ -40,10 +49,11 @@ def check(categories, expected_name):
             f"  {number}. {item['name']}: {item['correct']} of {item['answered']} correct"
             for number, item in enumerate(categories, start=1)
         )
-        pytest.fail(
-            f"The categories were:\n{table}\nExpected: {expected}\nReturned: {returned}",
-            pytrace=False,
-        )
+        message = f"The categories were:\n{table}\nExpected: {expected}\nReturned: {returned}"
+        # Other mistakes, such as returning only the name, do not break a rule.
+        if returned in [{"category": item["name"]} for item in categories]:
+            message += f"\nThis breaks {rule}"
+        pytest.fail(message, pytrace=False)
 
 
 def test_takes_the_category_with_the_most_answers_needed():
@@ -55,12 +65,13 @@ def test_takes_the_category_with_the_most_answers_needed():
             category("Leaf structure", 0, 0),  # needs 10
         ],
         "Why it matters",
+        RULE_1,
     )
 
 
 def test_does_not_simply_take_the_lowest_score():
     # Cells has the lower score, but it has passed. Plants still needs 7 answers.
-    check([category("Cells", 19, 20), category("Plants", 3, 3)], "Plants")
+    check([category("Cells", 19, 20), category("Plants", 3, 3)], "Plants", RULE_1)
 
 
 # Both need 10 more correct answers.
@@ -77,7 +88,7 @@ NEEDS_10_AFTER_0_ANSWERS = category("Plants", 0, 0)
     ids=["fewest answers last", "fewest answers first"],
 )
 def test_first_tie_rule_takes_the_fewest_answers(categories):
-    check(categories, "Plants")
+    check(categories, "Plants", RULE_2)
 
 
 def test_second_tie_rule_takes_the_first_in_the_list():
@@ -90,20 +101,36 @@ def test_second_tie_rule_takes_the_first_in_the_list():
             category("Roots", 2, 2),
         ],
         "Leaves",
+        RULE_3,
     )
 
 
+# Each pair needs the same number and has the same number of answers, but not equally many
+# correct ones. Both orders are here, because one order alone can be right by accident.
+@pytest.mark.parametrize(
+    "categories, expected_name",
+    [
+        ([category("Cells", 1, 1), category("Plants", 0, 1)], "Cells"),  # both need 9
+        ([category("Plants", 0, 1), category("Cells", 1, 1)], "Plants"),
+        ([category("Roots", 5, 5), category("Cells", 4, 5)], "Roots"),  # both need 5
+    ],
+    ids=["1 of 1 before 0 of 1", "0 of 1 before 1 of 1", "5 of 5 before 4 of 5"],
+)
+def test_correct_and_wrong_answers_both_count_as_answers(categories, expected_name):
+    check(categories, expected_name, RULE_3)
+
+
 def test_still_chooses_when_every_category_needs_0():
-    check([category("Cells", 19, 20), category("Plants", 10, 10)], "Plants")
+    check([category("Cells", 19, 20), category("Plants", 10, 10)], "Plants", RULE_2)
 
 
 def test_a_new_topic_starts_with_the_first_category():
     # Every score is None here, so comparing scores would stop with an error.
-    check([category("Leaves", 0, 0), category("Flowers", 0, 0)], "Leaves")
+    check([category("Leaves", 0, 0), category("Flowers", 0, 0)], "Leaves", RULE_3)
 
 
 def test_one_category_only():
-    check([category("Cells", 5, 5)], "Cells")
+    check([category("Cells", 5, 5)], "Cells", RULE_1)
 
 
 def test_does_not_change_the_state():
@@ -113,9 +140,11 @@ def test_does_not_change_the_state():
     before = copy.deepcopy(state)
     pick_category(state)
 
-    if state != before:
-        pytest.fail(
-            "pick_category must only read the state, not change it.\n"
-            f"State before: {before}\nState after:  {state}",
-            pytrace=False,
-        )
+    for field in before | state:  # the fields of both, because one could be new or deleted
+        if state.get(field, "missing") != before.get(field, "missing"):
+            pytest.fail(
+                "pick_category must only read the state, not change it.\n"
+                f'After your function ran, state["{field}"] was different.\n'
+                "Look for a line that changes a list or a dictionary from the state.",
+                pytrace=False,
+            )

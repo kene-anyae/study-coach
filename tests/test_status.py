@@ -250,6 +250,69 @@ def test_check_all(mixed_project, solved_project):
     )
 
 
+# The hardest case: "except" without a name also catches Ctrl+C, so the loop goes on.
+# It stops by itself after 20 seconds, so a failed test leaves no program behind.
+LOOP_2 = '''
+import time
+from pathlib import Path
+
+def choose_next_step(state):
+    Path("loop_started").touch()
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        try:
+            time.sleep(0.01)
+        except:
+            pass
+    Path("loop_ended").touch()
+'''
+
+# Ctrl+C goes to every program in a console window, so the test runs this in a window of its own.
+PRESS_CTRL_C = '''
+import ctypes, os, signal, subprocess, sys, time
+from pathlib import Path
+
+# Programs can start with Ctrl+C switched off. Switch it on for the check command.
+ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+signal.signal(signal.SIGINT, signal.SIG_IGN)  # this script itself must go on
+
+check = subprocess.Popen([sys.executable, "-m", "exercises", *sys.argv[1:]])
+while not Path("loop_started").exists() and check.poll() is None:
+    time.sleep(0.05)
+print("[Ctrl+C]", flush=True)
+os.kill(0, signal.CTRL_C_EVENT)  # 0 means every program in this window
+sys.exit(check.wait())
+'''
+
+
+@pytest.mark.parametrize(
+    "arguments, shown_before",
+    [(["2"], "test_ex2.py [Ctrl+C]\n"), ([], "Exercise 1: passed\nExercise 2: [Ctrl+C]\n")],
+    ids=["check one", "check all"],
+)
+def test_ctrl_c_names_the_exercise_that_was_running(tmp_path, arguments, shown_before):
+    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS)
+    result = subprocess.run(
+        [sys.executable, "-c", PRESS_CTRL_C, *arguments],
+        cwd=project,
+        env=os.environ | {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},  # faster
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        timeout=60,
+        creationflags=subprocess.CREATE_NO_WINDOW,  # a console window of its own, but hidden
+    )
+
+    assert result.returncode == 1
+    assert not (project / "loop_ended").exists()  # Ctrl+C stopped it, not the 20 seconds
+    assert shown_before in result.stdout  # what the student sees while the loop is running
+    assert result.stdout.endswith(
+        "\nStopped while testing exercise 2, exercises\\ex2_choose_next_step.py.\n"
+        "If it never seemed to finish, that file may contain a loop that never ends.\n"
+    )
+    assert "Traceback" not in result.stdout
+
+
 @pytest.mark.parametrize("argument", ["0", "9", "-1", "1.5", "one", ""])
 def test_another_number_or_word_shows_the_usage(argument, capsys):
     with pytest.raises(SystemExit) as caught:

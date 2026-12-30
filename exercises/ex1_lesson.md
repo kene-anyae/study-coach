@@ -36,8 +36,8 @@ def add_up(state):
 
 Two rules follow from this:
 
-- **Return only what changed.** Then everybody can see in one line what the node does. There is a second reason: some graphs have a field that collects values, such as a list of chat messages. A node that returns the whole state adds all the old messages a second time.
-- **Read the state, but do not change it.** `state["prices"].sort()` changes the list inside the state. LangGraph does not notice. The running program sees the new order, but the state on disk keeps the old one. `sorted(state["prices"])` is safe, because it makes a new list.
+- **Return only what changed.** Then everybody can see in one line what the node does. There is a second reason: some graphs have a field that collects values, for example a list of log lines. If LangGraph joins the old list and the returned one with `+`, a node that returns the whole state adds all the old lines a second time.
+- **Read the state, but do not change it.** `state["prices"].sort()` changes the list inside the state, but LangGraph is not told about it. Whether the new order is saved then depends on where the state is stored. And nobody can see from the `return` line that the node changed it. `sorted(state["prices"])` is safe, because it makes a new list.
 
 ### Which category needs most practice?
 

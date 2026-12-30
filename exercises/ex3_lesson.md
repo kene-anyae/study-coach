@@ -71,6 +71,8 @@ The reply is 10
 Price: 5
 ```
 
+This example must keep running between the pause and the reply. `InMemorySaver` keeps the saved state in memory only, so it is gone when the program ends. The real coach uses a SQLite file instead.
+
 ### Why does it start twice?
 
 `sell_ticket starts` is there two times. Python cannot save a function that is half finished. LangGraph can only save the state. So it does this:

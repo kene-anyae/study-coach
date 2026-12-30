@@ -3,6 +3,7 @@
 import argparse
 import subprocess
 import sys
+import time
 
 from exercises.status import EXERCISES, EXERCISES_FOLDER, is_untouched
 
@@ -54,9 +55,10 @@ def check_all() -> int:
     """Show one line for each exercise. Return 0 only if all of them passed."""
     results = []
     for number in EXERCISES:
+        # Shown before the tests run, so the student sees which exercise takes long or hangs.
+        print(f"Exercise {number}: ", end="", flush=True)
         result = find_result(number, show_tests=False)
-        # flush, because the next exercise takes a few seconds.
-        print(f"Exercise {number}: {result}", flush=True)
+        print(result)
         results.append(result)
     return 0 if all(result == PASSED for result in results) else 1
 
@@ -66,10 +68,34 @@ def find_result(number: int, show_tests: bool) -> str:
     # pytest also ends with 0 if every test was skipped, so its exit code alone is not enough.
     if is_untouched(number):
         return NOT_STARTED
+    return PASSED if run_tests(number, show_tests) == 0 else NOT_FINISHED
 
-    command = [sys.executable, "-m", "pytest", f"tests/test_ex{number}.py"]
-    pytest_run = subprocess.run(command, cwd=PROJECT, capture_output=not show_tests)
-    return PASSED if pytest_run.returncode == 0 else NOT_FINISHED
+
+def run_tests(number: int, show_tests: bool) -> int:
+    """Run pytest and return its exit code. If the student presses Ctrl+C, the program ends."""
+    output = None if show_tests else subprocess.DEVNULL  # None: on the screen, as usual
+    tests = subprocess.Popen(
+        [sys.executable, "-m", "pytest", f"tests/test_ex{number}.py"],
+        cwd=PROJECT,
+        stdout=output,
+        stderr=output,
+        # Ctrl+C then reaches only this program. pytest would answer with a long traceback.
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+    )
+    try:
+        # Not tests.wait(), because on Windows Ctrl+C cannot interrupt it.
+        while tests.poll() is None:
+            time.sleep(0.1)
+    except KeyboardInterrupt:
+        tests.kill()
+        # \n first, because the last line on the screen may be half finished.
+        print(
+            f"\nStopped while testing exercise {number}, "
+            f"exercises\\{EXERCISES[number].file_name}.\n"
+            "If it never seemed to finish, that file may contain a loop that never ends."
+        )
+        sys.exit(1)
+    return tests.returncode
 
 
 def lesson_path(number: int) -> str:
