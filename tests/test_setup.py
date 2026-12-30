@@ -70,6 +70,7 @@ def test_importing_coach_switches_tracing_off():
     [
         ("notes/my-notes.md", True),
         ("sessions.sqlite", True),
+        ("sessions.sqlite-journal", True),
         ("mastery-api.log", True),
         ("notes/sample.md", False),
     ],
