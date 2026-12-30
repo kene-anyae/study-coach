@@ -147,14 +147,15 @@ COPIED_FILES = [
 ]
 
 
-def write_project(folder, exercise_1, exercise_2, exercise_3):
+def write_project(folder, *exercises):
     """Copy the check command into a new project. An exercise is right if it returns "right"."""
     (folder / "exercises").mkdir()
     (folder / "tests").mkdir()
     for path in COPIED_FILES:
         shutil.copy(PROJECT / path, folder / path)
 
-    for number, text in enumerate([exercise_1, exercise_2, exercise_3], start=1):
+    assert len(exercises) == len(EXERCISES)
+    for number, text in enumerate(exercises, start=1):
         file_name = EXERCISES[number].file_name
         (folder / "exercises" / file_name).write_text(text, encoding="utf-8")
 
@@ -192,19 +193,20 @@ def solved(number):
 
 
 NOT_STARTED_2 = ONE_FUNCTION.replace("pick_category", "choose_next_step").replace("(1)", "(2)")
+NOT_STARTED_4 = ONE_FUNCTION.replace("pick_category", "build_graph").replace("(1)", "(4)")
 WRONG_2 = "def choose_next_step(state): return 'wrong'\n"
 
 
 @pytest.fixture(scope="module")
 def mixed_project(tmp_path_factory):
-    """Exercise 1 is right, 2 is wrong and 3 is not started."""
+    """Exercise 1 is right, 2 is wrong, and 3 and 4 are not started."""
     folder = tmp_path_factory.mktemp("mixed")
-    return write_project(folder, solved(1), WRONG_2, TWO_FUNCTIONS)
+    return write_project(folder, solved(1), WRONG_2, TWO_FUNCTIONS, NOT_STARTED_4)
 
 
 @pytest.fixture(scope="module")
 def solved_project(tmp_path_factory):
-    return write_project(tmp_path_factory.mktemp("solved"), solved(1), solved(2), solved(3))
+    return write_project(tmp_path_factory.mktemp("solved"), *map(solved, EXERCISES))
 
 
 def test_check_an_exercise_that_is_not_started(mixed_project):
@@ -236,23 +238,38 @@ def test_check_an_exercise_that_passes(mixed_project):
 
 
 def test_check_the_last_exercise_has_no_next_lesson(solved_project):
-    exit_code, output = run_python(solved_project, "exercises", "3")
+    exit_code, output = run_python(solved_project, "exercises", "4")
 
     assert exit_code == 0
     assert output.endswith(
-        "\nExercise 3 passed.\n"
+        "\nExercise 4 passed.\n"
         "Now check all exercises: .venv\\Scripts\\python -m exercises\n"
+    )
+
+
+def test_exercise_4_needs_the_others(mixed_project, tmp_path):
+    # Its tests run the functions of the others, so a mistake there would look like one here.
+    assert run_python(mixed_project, "exercises", "4") == (
+        1,
+        "Exercise 4 needs exercises 1 to 3. Exercise 2 does not pass yet.\n",
+    )
+    # The same if exercise 4 is right, and one of the others is not started.
+    project = write_project(tmp_path, solved(1), solved(2), TWO_FUNCTIONS, solved(4))
+    assert run_python(project, "exercises", "4") == (
+        1,
+        "Exercise 4 needs exercises 1 to 3. Exercise 3 does not pass yet.\n",
     )
 
 
 def test_check_all(mixed_project, solved_project):
     assert run_python(mixed_project, "exercises") == (
         1,
-        "Exercise 1: passed\nExercise 2: not finished\nExercise 3: not started\n",
+        "Exercise 1: passed\nExercise 2: not finished\n"
+        "Exercise 3: not started\nExercise 4: not started\n",
     )
     assert run_python(solved_project, "exercises") == (
         0,
-        "Exercise 1: passed\nExercise 2: passed\nExercise 3: passed\n",
+        "Exercise 1: passed\nExercise 2: passed\nExercise 3: passed\nExercise 4: passed\n",
     )
 
 
@@ -298,11 +315,15 @@ sys.exit(check.wait())
 
 @pytest.mark.parametrize(
     "arguments, shown_before",
-    [(["2"], "test_ex2.py [Ctrl+C]\n"), ([], "Exercise 1: passed\nExercise 2: [Ctrl+C]\n")],
-    ids=["check one", "check all"],
+    [
+        (["2"], "test_ex2.py [Ctrl+C]\n"),
+        ([], "Exercise 1: passed\nExercise 2: [Ctrl+C]\n"),
+        (["4"], "[Ctrl+C]\n"),
+    ],
+    ids=["check one", "check all", "check the others before exercise 4"],
 )
 def test_ctrl_c_names_the_exercise_that_was_running(tmp_path, arguments, shown_before):
-    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS)
+    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS, NOT_STARTED_4)
     result = subprocess.run(
         [sys.executable, "-c", PRESS_CTRL_C, *arguments],
         cwd=project,
@@ -338,7 +359,7 @@ sys.exit(main(["2"]))
 
 
 def test_ctrl_c_while_pytest_is_starting(tmp_path):
-    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS)
+    project = write_project(tmp_path, solved(1), LOOP_2, TWO_FUNCTIONS, NOT_STARTED_4)
 
     # This returns only when pytest has ended too, because both write to the same output.
     exit_code, output = run_python(project, CTRL_C_DURING_START, option="-c")
@@ -411,13 +432,13 @@ def test_another_number_or_word_shows_the_usage(argument, capsys):
     ids=["code added", "syntax error", "renamed"],
 )
 def test_pytest_fails_once_an_exercise_is_started(tmp_path, exercise_1, expected_error):
-    project = write_project(tmp_path, exercise_1, NOT_STARTED_2, solved(3))
+    project = write_project(tmp_path, exercise_1, NOT_STARTED_2, solved(3), solved(4))
 
     exit_code, output = run_python(project, "pytest")
     assert exit_code == 1
     assert expected_error in output
-    # The mistake breaks only its own tests. Exercise 2 is skipped with its reason, 3 passes.
-    assert "1 failed, 1 passed, 1 skipped" in output
+    # The mistake breaks only its own tests. Exercise 2 is skipped with its reason, 3 and 4 pass.
+    assert "1 failed, 2 passed, 1 skipped" in output
     assert "Exercise 2 is not started, see exercises\\ex2_lesson.md." in output
 
     assert run_python(project, "exercises", "1")[0] == 1
@@ -440,3 +461,30 @@ def test_every_lesson_has_the_same_headings_and_three_closed_hints(number):
 def test_the_first_three_exercises_do_not_import_each_other(number):
     code = (EXERCISES_FOLDER / EXERCISES[number].file_name).read_text(encoding="utf-8")
     assert not re.search(r"^\s*(from|import)\b.*\bex\d_", code, flags=re.MULTILINE)
+
+
+def code_blocks(number, language=""):
+    """Return the blocks of a lesson. Those without a language show what a program prints."""
+    lesson = (EXERCISES_FOLDER / f"ex{number}_lesson.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"^```(\w*)\n(.*?)^```$", lesson, flags=re.MULTILINE | re.DOTALL)
+    return [text for name, text in blocks if name == language]
+
+
+def test_lesson_4_shows_what_its_examples_really_print(tmp_path):
+    plant = code_blocks(4, "python")[0]
+    cinema = code_blocks(3, "python")[0]
+    plant_output, unknown_node, cinema_output, no_checkpointer = code_blocks(4)[:4]
+
+    def run(code):
+        return run_python(tmp_path, code, option="-c")
+
+    assert run(plant) == (0, plant_output)
+    # A spelling mistake in the name of a node
+    exit_code, output = run(plant.replace('("water", "measure")', '("water", "mesure")'))
+    assert exit_code == 1
+    assert output.endswith(unknown_node)
+    # The example of lesson 3 without a checkpointer
+    exit_code, output = run(cinema.replace("checkpointer=InMemorySaver()", ""))
+    assert exit_code == 1
+    assert output.startswith(cinema_output)
+    assert output.endswith(no_checkpointer)

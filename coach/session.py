@@ -1,0 +1,134 @@
+"""Keeps the session on disk, and runs the graph from pause to pause until the topic is mastered."""
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+from typing import Any
+
+from langgraph.checkpoint.sqlite import SqliteSaver
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
+
+from coach.errors import SessionError
+from coach.nodes import find_category
+from coach.screen import Screen
+
+
+@contextmanager
+def open_sessions(path: Path) -> Iterator[SqliteSaver]:
+    """Open the session file, and keep every other coach out of it inside the `with` block."""
+    try:
+        # check_same_thread=False, because LangGraph saves from other threads. Its saver has a
+        # lock, so that they take turns.
+        with closing(sqlite3.connect(path, check_same_thread=False, timeout=1)) as connection:
+            saver = lock_sessions(connection)
+            try:
+                yield saver
+            finally:
+                # After Ctrl+C, a thread may still be saving. Python crashes if the connection is
+                # closed under it, so wait until it is our turn.
+                with saver.lock:
+                    connection.close()
+    except sqlite3.Error as error:
+        # This also catches an error during the session, for example if the disk is full.
+        raise session_error(path, error) from error
+
+
+def lock_sessions(connection: sqlite3.Connection) -> SqliteSaver:
+    """Check and lock the file. Raise sqlite3.Error if it is damaged or already locked."""
+    # Windows releases this lock when the program ends, even if it is killed.
+    connection.execute("PRAGMA locking_mode=EXCLUSIVE")
+
+    # Before anything is written, because a damaged file must stay as it is.
+    [first_problem] = connection.execute("PRAGMA quick_check(1)").fetchone()
+    if first_problem != "ok":
+        raise sqlite3.DatabaseError(first_problem)
+
+    saver = SqliteSaver(connection)
+    saver.setup()
+    # SQLite takes the lock with the first write, so start one now.
+    connection.execute("BEGIN EXCLUSIVE")
+    connection.execute("COMMIT")
+    return saver
+
+
+def session_error(path: Path, error: sqlite3.Error) -> SessionError:
+    # Not every error has this name. SQLITE_BUSY means that another program has the lock.
+    if getattr(error, "sqlite_errorname", "").startswith("SQLITE_BUSY"):
+        return SessionError(
+            f"The coach is already running. Close the other window first.\n(It uses {path})"
+        )
+    return SessionError(
+        f"The session file {path} cannot be used: {error}.\n"
+        "If it is damaged, delete it. You only lose a waiting question, because Mastery API "
+        "keeps your results."
+    )
+
+
+def run_session(graph: CompiledStateGraph, topic: str, screen: Screen) -> bool:
+    """Ask questions until the topic is mastered (True) or the student stops (False)."""
+    # A session belongs to a topic. Mastery API ignores case in names too.
+    thread_id = topic.casefold()
+    config = {"configurable": {"thread_id": thread_id}}
+
+    saved = graph.get_state(config)
+    state = dict(saved.values)  # our own copy, so we can show each step as soon as it finishes
+    if saved.interrupts:
+        screen.show_continuing()
+        pause = saved.interrupts[0].value
+    elif saved.values and saved.tasks:
+        # The program stopped while it was working. "tasks" also has a step that finished just
+        # before that. "next" does not, and we would lose what the step returned.
+        screen.show_continuing()
+        pause = run_until_pause(graph, config, None, state, screen)  # None means "carry on"
+    else:
+        pause = run_until_pause(graph, config, {"topic": topic}, state, screen)
+
+    while pause is not None:
+        reply = get_reply(pause, screen)
+        if reply is None:
+            return False
+        pause = run_until_pause(graph, config, Command(resume=reply), state, screen)
+
+    if not state["progress"]["mastered"]:
+        raise RuntimeError(
+            "The graph has ended, but the topic is not mastered. One of the exercises is not "
+            "right yet. To find it, run: .venv\\Scripts\\python -m exercises"
+        )
+    screen.show_mastered(state["progress"])
+    graph.checkpointer.delete_thread(thread_id)
+    return True
+
+
+def run_until_pause(
+    graph: CompiledStateGraph, config: dict, graph_input: Any, state: dict, screen: Screen
+) -> dict | None:
+    """Run the graph and show its steps. Return what it asks the student, or None at its end."""
+    pause = None
+    answer_was_saved = False
+    # "sync" saves each step before the next one starts. Without it, an answer could be counted
+    # twice if the program is killed.
+    updates = graph.stream(graph_input, config, stream_mode="updates", durability="sync")
+    for update in updates:
+        for node, changes in update.items():
+            if node == "__interrupt__":
+                pause = changes[0].value
+                continue
+
+            state.update(changes or {})  # None if the step changed nothing
+            screen.show_step(node, state)
+            if node == "save_answer":
+                answer_was_saved = True
+            elif node == "check_progress" and answer_was_saved:
+                # Only now, because this step brought the new number of answers.
+                category = find_category(state["progress"], state["category"])
+                screen.show_saved(state["correct"], category)
+    return pause
+
+
+def get_reply(pause: dict, screen: Screen) -> str | None:
+    """Show what the graph is waiting for. Return the reply, or None if the student stops."""
+    if pause["kind"] == "question":
+        return screen.ask_answer(pause["category"], pause["question"])
+    return screen.ask_grade(pause["correct"], pause["explanation"])

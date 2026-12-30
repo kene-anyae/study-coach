@@ -327,7 +327,8 @@ def test_ac2_passed_not_finished_and_not_started_in_one_run(project):
         write_exercise(project, 2, stub(2))
     assert answer == (
         1,
-        "Exercise 1: passed\nExercise 2: not finished\nExercise 3: not started\n",
+        "Exercise 1: passed\nExercise 2: not finished\nExercise 3: not started\n"
+        "Exercise 4: not started\n",
     )
 
 

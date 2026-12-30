@@ -14,6 +14,8 @@ NOT_STARTED = "not started"
 NOT_FINISHED = "not finished"
 PASSED = "passed"
 
+LAST = 4  # the exercise that connects the others
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
@@ -32,6 +34,8 @@ def main(argv: list[str] | None = None) -> int:
 
 def check_one(number: int) -> int:
     """Check one exercise, say what to do next, and return the exit code."""
+    if number == LAST and not check_earlier_exercises():
+        return 1
     result = find_result(number, show_tests=True)
 
     if result == NOT_STARTED:
@@ -50,6 +54,21 @@ def check_one(number: int) -> int:
     else:
         print("Now check all exercises: .venv\\Scripts\\python -m exercises")
     return 0
+
+
+def check_earlier_exercises() -> bool:
+    """Say whether exercises 1 to 3 pass, and name the first one that does not.
+
+    Exercise 4 runs the functions of the others. A mistake there would look like one in exercise 4.
+    """
+    for number in range(1, LAST):
+        if find_result(number, show_tests=False) != PASSED:
+            print(
+                f"Exercise {LAST} needs exercises 1 to {LAST - 1}. "
+                f"Exercise {number} does not pass yet."
+            )
+            return False
+    return True
 
 
 def check_all() -> int:
