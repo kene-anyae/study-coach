@@ -41,15 +41,20 @@ WRONG_SETTINGS = {
     "HTTP_PROXY": "socks5://127.0.0.1:1080",
     "HTTPS_PROXY": "socks5://127.0.0.1:1080",
     "ALL_PROXY": "socks5://127.0.0.1:1080",
+    "NO_PROXY": "fd00::/8",
     "SSL_CERT_FILE": "C:/missing.pem",
     "SSL_CERT_DIR": "C:/missing",
 }
 
-# Prints the settings from the command line that are still there after the import.
+# Python asks Windows for a proxy if the environment has no proxy settings. This program acts as
+# if the student had a SOCKS proxy there, which also stops "import ollama" with an error.
 CHECK_SETTINGS = """
-import os, sys
+import os, urllib.request
+proxy = "socks4://127.0.0.1:1080"
+urllib.request.getproxies_registry = lambda: {"http": proxy, "https": proxy}
 import coach.model
-print([name for name in sys.argv[1:] if name in os.environ])
+for name in ["NO_PROXY", "OLLAMA_HOST", "SSL_CERT_FILE", "SSL_CERT_DIR"]:
+    print(os.environ.get(name))
 """
 
 
@@ -82,16 +87,26 @@ def test_importing_coach_switches_tracing_off():
     assert result.stdout.strip() == "False []", result.stderr
 
 
-def test_wrong_network_settings_do_not_stop_the_import():
+@pytest.mark.parametrize(
+    "settings",
+    [
+        WRONG_SETTINGS,
+        {"NO_PROXY": "fd00::/8"},
+        # Python ignores empty proxy settings, so only the one from Windows is left.
+        {"HTTP_PROXY": "", "HTTPS_PROXY": "", "ALL_PROXY": "", "NO_PROXY": ""},
+    ],
+    ids=["all wrong", "wrong NO_PROXY", "proxy from Windows"],
+)
+def test_wrong_network_settings_do_not_stop_the_import(settings):
     # A new process, because this one has already imported coach.model.
     result = subprocess.run(
-        [sys.executable, "-c", CHECK_SETTINGS, *WRONG_SETTINGS],
+        [sys.executable, "-c", CHECK_SETTINGS],
         cwd=PROJECT,
-        env=os.environ | WRONG_SETTINGS,
+        env=os.environ | settings,
         capture_output=True,
         text=True,
     )
-    assert result.stdout.strip() == "[]", result.stderr
+    assert result.stdout.split() == ["*", "None", "None", "None"], result.stderr
 
 
 @pytest.mark.parametrize(

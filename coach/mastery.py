@@ -29,7 +29,11 @@ class ErrorReply(TypedDict):
 
 
 class MasteryApi:
-    """The requests the coach needs. Every failure raises MasteryError."""
+    """The requests the coach needs.
+
+    Every failure raises MasteryError, as long as the names come from parse_notes. It removes the
+    characters that cannot be sent as UTF-8, which would raise UnicodeEncodeError here.
+    """
 
     def __init__(self, transport: httpx.BaseTransport | None = None) -> None:
         """`transport` lets a test answer the requests without a server."""
