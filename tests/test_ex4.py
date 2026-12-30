@@ -77,7 +77,8 @@ def build(checkpointer=None, api=None, nodes=None):
 def build_with(checkpointer, api):
     """Build a graph to run, and check that it saves its state in the right place."""
     graph = build(checkpointer, api)
-    if graph.checkpointer is not checkpointer:
+    # LangGraph may keep a copy of the checkpointer, but the copy has the same storage.
+    if getattr(graph.checkpointer, "storage", None) is not checkpointer.storage:
         fail(
             "The graph does not save its state in the checkpointer that build_graph was given.\n"
             "It would still pause, and LangGraph would show no error. But the question would be\n"
