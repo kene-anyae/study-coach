@@ -193,7 +193,8 @@ If your code stops with an error, look for its last line here:
 |---|---|---|
 | `missing 1 required positional argument: 'state'` | You called a function, as in `nodes.check_progress()` | Remove the brackets. LangGraph calls the function later, and gives it the state |
 | `object is not iterable`, or `unknown node` with `<function` or `<bound method` | An arrow got a function instead of a name | `add_edge` needs the names of the nodes, in quotes |
-| `unknown node` with `START` or `END` | The word is in quotes | `START` and `END` are variables. Write them without quotes |
+| `unknown node` with `START` | The word is in quotes | `START` is a variable. Write it without quotes |
+| `unknown node` with `END` | You added an arrow to `END` yourself | Remove it. The function of the conditional edge already leads there |
 | `unknown node` with another name | There is no node with this name | Compare it with the names of your nodes, letter by letter |
 
 When the test passes, your coach is complete. Start it with the sample notes:

@@ -33,12 +33,12 @@ The answer that fooled the model looks like the model's own output. It has to be
 
 **An explanation can be wrong even if the grade is right.** For the first answer in the table, the model wrote that chlorophyll absorbs red and blue light poorly. The notes say the opposite. In the session below it made the same mistake again. So compare an explanation with your notes before you learn from it.
 
-**One change came from this check.** The model often wrote "the student missed the point" to the student. With one more line in the prompt, "the student" went from 8 or 9 of 16 explanations to none, and the grades stayed the same.
+**One change came from this check.** The model often wrote "the student missed the point" to the student. With one more line in the prompt, "the student" went from 8 to 10 of 16 explanations to none, and the grades stayed the same.
 
 ## A whole session
 
-- **To mastery.** The same model, asked separately, played a student who answers from the notes in their own words. It took 27 questions and 79 seconds. All 27 answers were graded as correct. Read again by hand, 26 of them were, and one was garbled.
-- **Questions.** They came from the notes and could be answered in one sentence. Four facts were asked twice, mostly in different words.
+- **To mastery.** The same model, asked separately, played a student who answers from the notes in their own words. Three answers were already saved, two of them wrong. It took 27 more questions and 79 seconds, so 30 answers for three categories. All 27 were graded as correct. Read again by hand, 26 of them were, and one was garbled.
+- **Questions.** They came from the notes and could be answered in one sentence. Five facts were asked twice, mostly in different words. One question gave away its own answer: "What molecule is produced when electrons turn NADP+ into NADPH?"
 - **Stopping.** `/quit` at a question and at a grade: the next start continued at the same place.
 - **Killed while grading.** The next start graded the same answer again. It was counted once.
 - **Speed.** The first question came after 7 seconds, including the start of Mastery API. The model was already loaded. Loading it took about 7 more seconds here, and can take longer on another computer.

@@ -125,9 +125,9 @@ def test_the_arrows_are_those_of_the_picture():
     # The drawing leaves out an arrow to END if the same node has other arrows.
     arrows |= {arrow(source, target) for source, target in graph.builder.edges}
     note = None
-    if not graph.builder.branches:
+    if not graph.builder.branches and any("-> END (conditional)" in name for name in arrows):
         note = (
-            "Your graph has no conditional edge, so it can never end. LangGraph then draws an\n"
+            "Your graph has no conditional edge, and it can never end. LangGraph then draws an\n"
             "arrow to END (conditional) from a node that it picks itself. Do not look there."
         )
     compare("arrows", ARROWS, arrows, note)

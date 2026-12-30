@@ -16,12 +16,16 @@ Saved as not correct. Light reactions: 0 of 1 correct.
 ```
 
 - **You decide the grade.** In [a test with the real model](docs/live-check.md), 15 of 16 grades were right. So you see every grade before it is saved, and can flip it. The explanation can be wrong too: your notes are what counts.
-- **Stop at any time.** The next start continues at the same question. Even if the program is killed, no answer is lost or counted twice.
+- **Stop at any time.** The next start continues at the same question. Even if the program is killed, an answer is counted exactly once, apart from [a few rare cases](docs/design.md#the-gap-that-remains).
 - **You write four pieces of it yourself.** They are guided exercises about the main ideas of LangGraph. See [The exercises](#the-exercises).
 
 ## Set it up
 
-You need Windows, [Git](https://git-scm.com/download/win), [Python 3.14](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download). The model needs 3.3 GB of disk space, and about 4 GB of free memory while it runs.
+You need Windows, [Git](https://git-scm.com/download/win), [Python 3.14](https://www.python.org/downloads/release/python-31410/) and [Ollama](https://ollama.com/download). The model needs 3.3 GB of disk space, and about 4 GB of free memory while it runs.
+
+If the Python installer offers to add Python to the PATH, say yes. Then open a new PowerShell window and run `python --version`. It must show 3.14.
+
+Both projects are private for now, so Git asks you to sign in to GitHub, and you need access to both.
 
 Run these in PowerShell, in the folder where you keep your projects. The two projects must be next to each other, because the coach looks for Mastery API there.
 
@@ -52,7 +56,11 @@ git switch reference-solution
 .venv\Scripts\python -m coach notes\sample.md
 ```
 
-The first question can take a minute, while the model loads. After that, a question or a grade takes one or two seconds on a laptop with an NVIDIA RTX 4050. The coach starts Mastery API by itself and stops it again at the end. Go back with `git switch main`.
+The first question can take a minute, while the model loads. After that, a question or a grade takes one or two seconds on a laptop with an NVIDIA RTX 4050. The coach starts Mastery API by itself and stops it again at the end. Quit with `/quit`, and go back to your own version before you start with the exercises:
+
+```powershell
+git switch main
+```
 
 ## The exercises
 
