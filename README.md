@@ -23,6 +23,8 @@ Saved as not correct. Light reactions: 0 of 1 correct.
 
 ## Set it up
 
+> **Mastery API is private at the moment,** so for now nobody else can download it, and without it the coach does not start. The lessons and exercises work without it: skip its part and the model below, and go to [The exercises](#the-exercises).
+
 You need Windows, [Git](https://git-scm.com/download/win), [Python 3.14](https://www.python.org/downloads/release/python-31410/) and [Ollama](https://ollama.com/download). The model needs 3.3 GB of disk space, and about 4 GB of free memory while it runs.
 
 If the Python installer offers to add Python to the PATH, say yes. Then open a new PowerShell window and run `python --version`. It must show 3.14.
