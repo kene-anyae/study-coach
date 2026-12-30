@@ -19,8 +19,15 @@ NOT_TEXT = "This is not UTF-8 or UTF-16 text. Save the notes as plain text in UT
 # Up to 3 spaces, "#" or "##", a space or tab, then the rest of the line.
 HEADING_LINE = re.compile(r" {0,3}(##?)[ \t](.*)")
 
-# Up to 3 spaces, then the 3 or more backticks or tildes that start a code block.
-FENCE_LINE = re.compile(r" {0,3}(`{3,}|~{3,})")
+# What stands before each item of a list, such as "- ", "* " or "1. ".
+LIST_MARKER = r"(?:[-*+]|[0-9]+[.)])[ \t]+"
+
+# Up to 3 spaces, then any list markers, then the 3 or more backticks or tildes that start a
+# code block.
+FENCE_LINE = re.compile(r" {0,3}((?:" + LIST_MARKER + r")*)(`{3,}|~{3,})")
+
+# Up to 3 spaces and no tab, then the first visible character.
+SMALL_INDENTATION = re.compile(r" {0,3}\S")
 
 
 @dataclass(frozen=True)
@@ -42,6 +49,14 @@ class Heading:
     line_number: int  # the first line is 1
     level: int  # 1 for "#", 2 for "##"
     name: str
+
+
+@dataclass(frozen=True)
+class Fence:
+    """The start of a code block."""
+
+    marks: str  # the backticks or tildes
+    in_list: bool  # they stand after a list marker
 
 
 def load_notes(path: Path) -> Notes:
@@ -125,10 +140,11 @@ def parse_notes(text: str, file_topic: str) -> Notes:
 
 
 def find_headings(lines: list[str]) -> list[Heading]:
-    """Return every # and ## heading that is not inside a code block."""
+    """Return every # and ## heading that is not in the properties or inside a code block."""
     headings = []
-    fence = None  # the backticks or tildes that started the code block we are in
-    for line_number, line in enumerate(lines, start=1):
+    fence = None  # the start of the code block we are in
+    skipped = count_property_lines(lines)
+    for line_number, line in enumerate(lines[skipped:], start=skipped + 1):
         if fence is not None:
             if ends_code_block(line, fence):
                 fence = None
@@ -141,26 +157,43 @@ def find_headings(lines: list[str]) -> list[Heading]:
     return headings
 
 
-def find_fence(line: str) -> str | None:
-    """Return the backticks or tildes that start a code block, or None."""
+def count_property_lines(lines: list[str]) -> int:
+    """Return how many lines the Obsidian properties take at the start of the file.
+
+    They stand between two lines of "---", and a "# comment" in them is not a heading.
+    """
+    if lines[0].rstrip() != "---":
+        return 0
+    for line_number, line in enumerate(lines[1:], start=2):
+        if line.rstrip() == "---":
+            return line_number
+    # Without an end, the first line is only a horizontal rule.
+    return 0
+
+
+def find_fence(line: str) -> Fence | None:
+    """Return the start of a code block, or None if no block starts on this line."""
     match = FENCE_LINE.match(line)
     if match is None:
         return None
 
-    fence = match[1]
+    list_markers, marks = match.groups()
     rest_of_line = line[match.end() :]
     # ```like this``` is code inside one line. If it started a block, every heading after it
     # would be lost.
-    if "`" in fence and "`" in rest_of_line:
+    if "`" in marks and "`" in rest_of_line:
         return None
-    return fence
+    return Fence(marks=marks, in_list=list_markers != "")
 
 
-def ends_code_block(line: str, fence: str) -> bool:
+def ends_code_block(line: str, fence: Fence) -> bool:
     """Say whether the line has only the character of the fence, at least as many times."""
-    is_indented = line.startswith(" " * 4)
+    # The end of a block in a list is indented as far as the list, so any indentation is fine.
+    # Elsewhere, 4 spaces or a tab mean that the line still belongs to the code.
+    if not fence.in_list and SMALL_INDENTATION.match(line) is None:
+        return False
     marks = line.strip()
-    return not is_indented and len(marks) >= len(fence) and set(marks) == {fence[0]}
+    return len(marks) >= len(fence.marks) and set(marks) == {fence.marks[0]}
 
 
 def read_heading(line: str, line_number: int) -> Heading | None:

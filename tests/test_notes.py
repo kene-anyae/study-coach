@@ -198,6 +198,8 @@ def test_topic_from_the_file_name(save, name, topic):
         "```\n~~~\n## A\n```",
         "```\n``` python\n## A\n```",
         "```\n    ```\n## A\n```",
+        "```\n\t```\n## A\n```",
+        "```\n  \t```\n## A\n```",
         "~~~ `x`\n## A\n~~~",
     ],
     ids=[
@@ -210,6 +212,8 @@ def test_topic_from_the_file_name(save, name, topic):
         "other character inside",
         "end with text is no end",
         "end indented by 4 is no end",
+        "end indented by a tab is no end",
+        "end indented by spaces and a tab is no end",
         "tildes with backticks after them",
     ],
 )
@@ -219,12 +223,58 @@ def test_headings_in_a_code_block_are_text(block):
     assert notes.sections == {"Cells": block.rstrip("\n"), "Plants": "Green"}
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        "- ```bash\n  # A\n  ## B\n  ```",
+        "* ```\n  ## A\n  ```",
+        "+ ~~~\n  ## A\n  ~~~",
+        "1. ```\n   ## A\n   ```",
+        "12) ```\n## A\n    ```",
+        "   - ```\n## A\n     ```",
+        "-\t```\n## A\n\t```",
+        "- 1. ```\n## A\n     ```",
+        "- ```\n## A\n```",
+        "- ````\n## A\n  ```\n## B\n  ````",
+        "- ```\n- ```\n## A\n  ```",
+    ],
+    ids=[
+        "minus",
+        "star",
+        "plus and tildes",
+        "number",
+        "number with a bracket",
+        "indented marker",
+        "tabs",
+        "two markers",
+        "end without indentation",
+        "shorter fence inside",
+        "end after a marker is no end",
+    ],
+)
+def test_code_block_after_a_list_marker(block):
+    notes = parse(f"## Cells\n{block}\n## Plants\nGreen")
+    assert notes.topic == "my file"
+    assert notes.sections == {"Cells": block, "Plants": "Green"}
+
+
 def test_code_block_that_never_ends():
     notes = parse("## Cells\n```\n## A\ntext\n## B")
     assert notes.sections == {"Cells": "```\n## A\ntext\n## B"}
 
 
-@pytest.mark.parametrize("line", ["``not a block", "    ```", "```code in one line```"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "``not a block",
+        "    ```",
+        "```code in one line```",
+        "- ```code in one line```",
+        "- text ```",
+        "-```",
+        "1 ```",
+    ],
+)
 def test_line_that_does_not_start_a_code_block(line):
     notes = parse(f"## Cells\n{line}\n## Plants\nGreen")
     assert notes.sections == {"Cells": line, "Plants": "Green"}
@@ -245,6 +295,46 @@ def test_text_before_the_first_category(intro, has_intro):
     notes = parse(f"{intro}## Cells\nSmall")
     assert notes.has_intro is has_intro
     assert notes.sections == {"Cells": "Small"}
+
+
+@pytest.mark.parametrize("mark", [b"", codecs.BOM_UTF8], ids=["no mark", "byte order mark"])
+@pytest.mark.parametrize("line_end", [b"\n", b"\r\n", b"\r"], ids=["LF", "CRLF", "CR"])
+def test_obsidian_properties_are_never_headings(save, mark, line_end):
+    text = b"---\n# comment\ntags: school\n## A\n---\n# Biology\n## Cells\nSmall"
+    notes = load_notes(save(mark + text.replace(b"\n", line_end)))
+    assert notes == Notes("Biology", {"Cells": "Small"}, has_intro=True)
+
+
+def test_properties_in_utf_16(save):
+    data = "---\n# comment\n---\n## Cells\nSmall".encode("utf-16")
+    assert load_notes(save(data, "Biology.md")).topic == "Biology"
+
+
+@pytest.mark.parametrize("properties", ["---\n---", "---  \n# comment\n---\t", "---\n```\n---"])
+def test_properties_end_at_the_next_line_of_dashes(properties):
+    notes = parse(f"{properties}\n# Biology\n## Cells\nSmall\n---\n## Plants\nGreen\n---")
+    assert notes.topic == "Biology"
+    assert notes.sections == {"Cells": "Small\n---", "Plants": "Green\n---"}
+
+
+@pytest.mark.parametrize(
+    "start",
+    ["---", "---\ntags: school\n----\n ---\n--- x", "\n---", " ---", "----", "Text\n---"],
+    ids=["no end", "no exact end", "second line", "indented", "4 dashes", "line under text"],
+)
+def test_dashes_that_do_not_start_properties(start):
+    notes = parse(f"{start}\n# Biology\n## Cells\nSmall")
+    assert notes == Notes("Biology", {"Cells": "Small"}, has_intro=True)
+
+
+def test_horizontal_rules_later_in_the_file_are_text():
+    notes = parse("# Biology\n---\n## Cells\nSmall\n---\n## Plants\nGreen\n---")
+    assert notes.topic == "Biology"
+    assert notes.sections == {"Cells": "Small\n---", "Plants": "Green\n---"}
+
+
+def test_line_numbers_in_errors_count_the_properties():
+    assert "Line 5:" in error_from(parse, "---\ntags: school\n---\n# Biology\n## Cells\n")
 
 
 @pytest.mark.parametrize("text", ["", "# Biology\nText\n### Cells\nSmall"])
