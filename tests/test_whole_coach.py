@@ -316,13 +316,14 @@ def run_process(folder, *moment):
 def killed_and_restarted(tmp_path_factory):
     """Kill the coach at every moment and start it again. Return the results by moment."""
 
-    def kill_and_restart(moment):
-        folder = tmp_path_factory.mktemp("killed")
+    def kill_and_restart(folder, moment):
         return folder, run_process(folder, moment), run_process(folder)
 
+    # Before the threads start, because pytest cannot make folders in several threads at once.
+    folders = [tmp_path_factory.mktemp("killed") for _ in KILLED]
     # Three at once, because each process needs a few seconds to load LangGraph.
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return dict(zip(KILLED, pool.map(kill_and_restart, KILLED)))
+        return dict(zip(KILLED, pool.map(kill_and_restart, folders, KILLED)))
 
 
 @pytest.mark.parametrize("moment", KILLED)
