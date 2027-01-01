@@ -682,8 +682,8 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Card of a topic | At the bottom a link "Delete this topic" |
 | First start | The second point says "Read the part once, then answer one question at a time." |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
-| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. With two columns, "Add notes" stays in view too. With one column it stands below the topics |
-| Adding notes | "Close" stands next to "Add this topic", as in the two questions below. The buttons at the end of a dialog stay in view |
+| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. With two columns, "Add notes" does the same. With one column it stands below the topics |
+| Adding notes | "Close" stands next to "Add this topic", as in the two questions below. The buttons of every dialog are at its end and stay in view, also "Done" in the settings |
 | Sample notes | The button loads `notes/sample.md` and saves it like any other notes |
 | Gone | The note about the mockup, "Jump to a screen", the fonts from Google |
 
@@ -757,7 +757,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
 - **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.
-- **The second click of a double click does nothing**, for every button (`event.detail > 1`). It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.
+- **The second click of a double click does nothing**, for every button: `event.detail > 1`, or less than half a second and 20 pixels after the last click, because Edge counts two single clicks if the mouse moves 3 pixels. It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.
 - **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The coach is writing your question. The first one can take a minute.`, `The question is ready.`, the result, such as `9 of 10. Mastered. It comes back in 3 days, with 4 questions.`, what is wrong with the model, and every short message. Each of them once, also if the page asks again many times. A question that did not have to be waited for needs no words here, because it gets the focus. The field of a typed answer has the question as its description. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
 - **Reduced motion** (`prefers-reduced-motion`): the moving line stands still, and nothing scrolls smoothly.
 - **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`. The right and the wrong option have a thicker border. In the row of results, a right answer is filled, a wrong one is a thin line, and the question on the screen has a frame.

@@ -70,6 +70,26 @@ export function clearError() {
   dialogError.textContent = "";
 }
 
+/* ---------- Impatient clicks ---------- */
+
+let lastClick = { x: 0, y: 0, time: -Infinity };
+
+// On `window`, so it comes after everything else that reacts to the same click.
+window.addEventListener("click", ({ detail, clientX, clientY, timeStamp }) => {
+  // 0: with a key, such as Enter on a button
+  if (detail > 0) lastClick = { x: clientX, y: clientY, time: timeStamp };
+});
+
+/**
+ * Say if this is the second click of a double click. The browser counts them in `event.detail`, but
+ * if the mouse moves 3 pixels in between, it takes them for two single clicks.
+ */
+export function isSecondClick(event) {
+  if (event.detail !== 1) return event.detail > 1;
+  const way = Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y);
+  return way < 20 && event.timeStamp - lastClick.time < 500;
+}
+
 /* ---------- The dialog ---------- */
 
 let focusAfterDialog = ""; // the id of an element
@@ -83,12 +103,13 @@ export function openDialog(html) {
     // A screen reader reads the title by itself only when a dialog opens.
     speak(document.getElementById("dialog-title").textContent);
     dialogBody.querySelector("[autofocus]").focus();
-    return;
+  } else {
+    focusAfterDialog = document.activeElement.id;
+    // While a dialog is open, a screen reader does not read anything outside of it.
+    dialog.append(spoken);
+    dialog.showModal();
   }
-  focusAfterDialog = document.activeElement.id;
-  // While a dialog is open, a screen reader does not read anything outside of it.
-  dialog.append(spoken);
-  dialog.showModal();
+  dialogBody.scrollTop = 0; // the focus can be on a button at the end
 }
 
 /**
@@ -108,6 +129,7 @@ export function closeDialog(focusId = focusAfterDialog) {
 
 // Also after the Escape key.
 dialog.addEventListener("close", () => {
+  if (dialog.open) return; // the browser tells it a moment later. By then, another one can be open
   dialogBody.replaceChildren(); // so a late reply finds nothing here that it could change
   document.body.append(spoken);
   focusOn(focusAfterDialog);
@@ -116,7 +138,7 @@ dialog.addEventListener("close", () => {
 // A click next to the dialog closes it. The second click of a double click does not, because the
 // first one may have opened it. The browser's own closedby="any" makes no difference there.
 dialog.addEventListener("mousedown", (event) => {
-  if (event.target === dialog && event.detail === 1) closeDialog();
+  if (event.target === dialog && !isSecondClick(event)) closeDialog();
 });
 
 /** Put the focus on the element with this id, or on the main button if it is gone. */

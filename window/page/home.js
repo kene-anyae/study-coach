@@ -92,7 +92,9 @@ export function topicsScreen(home, topic) {
         <ul class="topics plain">
           ${home.topics.map((one) => `<li>${topicButton(one, one === topic)}</li>`).join("")}
         </ul>
-        <button id="add-notes" class="add-notes" data-do="add-notes">${PLUS}Add notes</button>
+        <div class="stays">
+          <button id="add-notes" class="add-notes" data-do="add-notes">${PLUS}Add notes</button>
+        </div>
       </section>
     </div>`;
 }
@@ -129,7 +131,7 @@ function mainButton(topic) {
   const part = topic.parts.find((one) => one.id === topic.next_part);
   if (part) {
     return `
-      <div class="next-step">
+      <div class="stays">
         <button id="main-button" class="button" data-do="open-part" data-id="${part.id}">
           <span>${nextStep(part)} ${nameHtml(part.name)}</span>
         </button>
