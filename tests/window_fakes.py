@@ -21,6 +21,8 @@ from window.worker import Worker
 
 DAY = date(2026, 3, 1)
 MODEL = {"state": "ready", "title": None, "text": None, "done": None, "total": None}
+# The saved answer is "right". With exactly that, the program would not ask the model.
+TYPED_RIGHT = "right, I think"
 
 # The colors of each theme, from docs/window/design.md, "Colors":
 # background, accent, --ink, --soft, --link and --onblue
@@ -84,7 +86,7 @@ def make_options(number):
 
 
 class FakeModel:
-    """Stands in for LocalModel. It writes numbered questions, and only "right" is right.
+    """Stands in for LocalModel. It writes numbered questions, and only TYPED_RIGHT is right.
 
     What a test can change at any time:
 
@@ -144,7 +146,7 @@ class FakeModel:
         if self.bad_grades > 0:
             self.bad_grades -= 1
             return None
-        return Grade(explanation="Your notes say it like this.", correct=answer == "right")
+        return Grade(explanation="Your notes say it like this.", correct=answer == TYPED_RIGHT)
 
     def free_memory(self):
         self._begin("free_memory")
@@ -179,15 +181,15 @@ def write_all(data):
 
 
 def grade_answer(data):
-    """Grade one typed answer, as the worker does it. Only "right" is right."""
+    """Grade one typed answer, as the worker does it. Only TYPED_RIGHT is right."""
     job = find_answer_to_grade(data)
-    save_grade(data, job["question_id"], job["answer"] == "right", "Your notes say it like this.")
+    save_grade(data, job["question_id"], job["answer"] == TYPED_RIGHT, "Your notes say it like this.")
 
 
 def reply_to(question, right=True):
     """Return what the page sends for a right or a wrong answer."""
     if question["kind"] == "typed":
-        return {"text": "right" if right else "wrong"}
+        return {"text": TYPED_RIGHT if right else "wrong"}
     return {"option": question["options"].index("right" if right else "wrong 2")}
 
 

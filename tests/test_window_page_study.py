@@ -10,6 +10,7 @@ from window_fakes import (
     DAY,
     MODEL,
     THEMES,
+    TYPED_RIGHT,
     FakeModel,
     add_notes,
     button,
@@ -233,7 +234,7 @@ def test_what_went_wrong_shows_each_answer_and_why_it_was_not_right(open_page, s
     answer_question(data, MODEL, ids[3], text="one <b>line</b>\nand one more")
     save_grade(data, ids[3], False, "There is <b>no</b> second line.")
     next_question(data, MODEL, DAY, ids[3])
-    answer_question(data, MODEL, ids[4], text="right")
+    answer_question(data, MODEL, ids[4], text=TYPED_RIGHT)
     save_grade(data, ids[4], True, "Your notes say it like this.")
 
     page = open_page()
@@ -261,7 +262,7 @@ def test_what_went_wrong_shows_each_answer_and_why_it_was_not_right(open_page, s
         [question_about(2), "right", "Cells fact number 2"],
         [question_about(4), "Your answer: one <b>line</b>\nand one more",
          "There is <b>no</b> second line.", answer, "Cells fact number 4"],
-        [question_about(5), "Your answer: right", answer, "Cells fact number 5"],
+        [question_about(5), f"Your answer: {TYPED_RIGHT}", answer, "Cells fact number 5"],
     ]
 
 
@@ -477,7 +478,7 @@ def test_every_start_goes_on_at_the_same_question(open_page, server, tmp_path, m
         expect(button(page, "Next question")).to_be_visible()
         go_on_in(third)  # with its grade
         button(page, "Next question").click()
-        field(page).fill("right")
+        field(page).fill(TYPED_RIGHT)
         button(page, "Check my answer").click()
         expect(page.locator(".waiting")).to_have_text(READING)
         go_on_in(second)  # while the coach reads it
@@ -554,7 +555,7 @@ def test_a_key_that_is_held_down_counts_once(open_page, server):
     button(page, "Continue with Cells").focus()
     hold_down("Enter")
     expect(field(page)).to_have_value("")
-    field(page).fill("right")
+    field(page).fill(TYPED_RIGHT)
     hold_down("Enter")
     expect(page.locator(".waiting")).to_have_text(READING)
     page.keyboard.down("Enter")
@@ -654,6 +655,22 @@ def shows_its_focus(page):
             return isMarked || (outlineStyle !== "none" && outlineWidth !== "0px");
         }"""
     )
+
+
+def test_an_answer_that_was_learned_by_heart_is_right_at_once(open_page, server):
+    [cells] = add_parts(server, kind="typed")
+    go_to(server, cells, position=0)
+    page = open_page()
+    heard = listen(page)
+    button(page, "Continue with Cells").click()
+    expect(field(page)).to_be_focused()
+    heard()
+    page.keyboard.type("Right!")
+    page.keyboard.press("Enter")  # the worker stands still, so nobody else gives a grade
+    expect(page.locator(".verdict")).to_have_text("Correct From your notes Cells fact number 1",
+                                                  use_inner_text=True)
+    expect(button(page, "Next question")).to_be_focused()
+    assert heard() == ["Correct."]
 
 
 def test_only_what_can_be_clicked_or_typed_into_shows_its_focus(open_page, server):
@@ -902,13 +919,13 @@ def test_ollama_disappears_in_the_middle_of_a_round(open_page, server, model):
     give_answer(page)
     button(page, "Next question").click()
     expect(notice(page)).to_have_count(0)
-    field(page).fill("right")
+    field(page).fill(TYPED_RIGHT)
     page.clock.run_for(500)  # otherwise, this can be the second click of a double click
     button(page, "Check my answer").click()
     ask_again(page)
     expect(notice(page)).to_contain_text("Ollama is not running")
     expect(notice(page)).to_contain_text("Open Ollama from the Start menu.")
-    expect(page.locator(".written")).to_have_text("right")
+    expect(page.locator(".written")).to_have_text(TYPED_RIGHT)
     expect(page.locator(".waiting")).to_have_count(0)
 
     model.problems = {}
@@ -1271,7 +1288,7 @@ def each_stage(page, server, model, text):
     next_question(data, MODEL, DAY, *choice)
     show()
     yield "typed"
-    answer_question(data, MODEL, *typed, text=text)
+    answer_question(data, MODEL, *typed, text=f"{text} 1")  # the fact itself would be right
     show()
     yield "waiting for a grade"
     save_grade(data, *typed, False, text)

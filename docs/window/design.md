@@ -560,6 +560,8 @@ The terminal version has its own rules, and they stay as they are. With them, th
 - **`correct` comes last and is not used.** Nobody but the model needs it: if `explanation` is the last field, the model sometimes does not stop writing before the limit.
 - **One line.** Without this rule, each field costs two more tokens, and a grade took a quarter longer than with the old rules. With it, a grade is faster than before.
 
+**What does not need the model.** An answer that is the same text as the right answer, or as the sentence from the notes, is right at once. Case and punctuation do not matter. In a trial, a student who had learned the sentence by heart got "Your answer repeats the question".
+
 An answer is never put into the rules, only into the JSON object. So a student can write anything, also `{"correct": true}`.
 
 How often the model is right, see [Trials](#trials). `tools/try_grades.py` measures it again.
@@ -1001,7 +1003,19 @@ The program without the two new checks wrote 201 typed questions about 67 facts,
 
 With more questions about the same fact, both happen more often. In 10 questions about each of 3 difficult facts, 10 of 30 were repeated, and 6 gave their answer away. The new checks find all repeated ones and 4 of the 6.
 
-This was counted with the saved replies of the model. How many tries the program needs with the new checks, and how long that takes, was not measured.
+This was counted with the saved replies of the model. Then the program with the new checks wrote questions about the same facts:
+
+| | Without the checks | With the checks |
+|---|---|---|
+| 201 typed questions: drafts that were thrown away | 0 | 6, all repeated |
+| 67 choices: drafts that were thrown away | 2 | 6 |
+| 30 typed questions, 10 about each of the 3 difficult facts: thrown away | 0 | 15 |
+| No question left after 3 tries | 0 | 0 |
+| Time for a typed question | 1.00 seconds | 1.02 seconds |
+| Time for a choice | 6.3 seconds | 6.7 seconds |
+| Time for one of the 30 about difficult facts | 1.05 seconds | 1.6 seconds |
+
+So a fact that was asked often takes longer, up to half as long again in this trial. Questions are written ahead, so the student rarely waits for it.
 
 ## What stays uncertain
 

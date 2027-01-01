@@ -26,6 +26,7 @@ from window.topics import delete_topic, get_home, save_notes, save_settings
 from window_fakes import (
     DAY,
     MODEL,
+    TYPED_RIGHT,
     add_notes,
     finish_run,
     grade_answer,
@@ -227,6 +228,18 @@ def test_a_typed_answer_waits_for_its_grade(data):
         "feedback": "That is close enough.",
     }
     assert (study["run"]["waiting"], study["run"]["marks"][0]) == (None, "right")
+
+
+@pytest.mark.parametrize("text", ["Five!", "rubp has five carbon atoms"])
+def test_an_answer_that_was_learned_by_heart_needs_no_model(data, text):
+    typed = OPEN_QUESTION | {"kind": "typed", "options": None}
+    write_about_rubp(data, "typed")
+    study = answer_question(data, MODEL, 1, text=text)
+    assert question_of(study) == typed | GRADED | {
+        "written": text, "correct": True, "right_option": None
+    }
+    assert study["run"]["waiting"] is None
+    assert find_answer_to_grade(data) is None
 
 
 def test_dont_know_for_a_typed_question_needs_no_model(data):
@@ -494,7 +507,7 @@ def test_a_choice_and_dont_know_keep_their_grade(data, kind, reply):
 def test_next_needs_a_grade(data):
     write_about_rubp(data, "typed")
     assert error_from(next_question, data, MODEL, DAY, 1) == "not_now"
-    answer_question(data, MODEL, 1, text="five")
+    answer_question(data, MODEL, 1, text="about five")
     assert error_from(next_question, data, MODEL, DAY, 1) == "not_now"
     save_grade(data, 1, True, "Yes.")
     study = next_question(data, MODEL, DAY, 1)
@@ -570,7 +583,7 @@ def test_the_result_of_a_round_that_was_enough(data):
             "missed": [
                 {
                     "question": "Question 1 about First fact number 10?",
-                    "given": "right",
+                    "given": TYPED_RIGHT,
                     "why": None,  # the student has changed the grade
                     "answer": "right",
                     "sentence": "First fact number 10",
@@ -828,7 +841,7 @@ def test_a_grade_is_also_found_if_another_part_was_opened_meanwhile(data):
     [second] = add_notes(data, Cells=5)
     change_settings(data, kind="typed")
     study = start(data, second)
-    answer_question(data, MODEL, question_of(study)["id"], text="right")
+    answer_question(data, MODEL, question_of(study)["id"], text=TYPED_RIGHT)
     save_notes(data, MODEL, DAY, "# Art\n## Colors\nPictures have colors.", None, False)
     open_part(data, MODEL, 2)
     grade_answer(data)

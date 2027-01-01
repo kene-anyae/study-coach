@@ -31,7 +31,7 @@ from window.study import (
 )
 from window.topics import delete_topic, get_home, save_notes, save_settings
 from window.worker import Worker, make_local_model
-from window_fakes import DAY, MODEL, FakeModel, add_notes, make_notes, read, reply_to
+from window_fakes import DAY, MODEL, TYPED_RIGHT, FakeModel, add_notes, make_notes, read, reply_to
 
 READY = {"state": "ready", "title": None, "text": None, "done": None, "total": None}
 
@@ -382,7 +382,7 @@ def test_3_the_program_is_closed_during_each_request(data, make_worker, tmp_path
     if call == "grade":
         run(worker)
         question = get_study(data, MODEL)["run"]["question"]
-        answer_question(data, MODEL, question["id"], text="right")
+        answer_question(data, MODEL, question["id"], text=TYPED_RIGHT)
     if call == "download":
         model.problems["check"] = ModelError("", "missing")
         worker.step()
@@ -422,7 +422,7 @@ def test_3_another_program_uses_the_file(data, make_worker, tmp_path, log, momen
     worker.step()
     if moment == "grade":
         question = get_study(data, MODEL)["run"]["question"]
-        answer_question(data, MODEL, question["id"], text="right")
+        answer_question(data, MODEL, question["id"], text=TYPED_RIGHT)
     before = dump(data)
     data._connection.execute("PRAGMA busy_timeout = 0")  # the test does not wait for a second
 

@@ -233,7 +233,11 @@ def find_empty_places(connection: Connection, run: Row) -> list[tuple[int, str]]
 
 def find_question(connection: Connection, question_id: int) -> Row:
     question = connection.execute(
-        "SELECT * FROM questions WHERE id = ?", (question_id,)
+        """
+        SELECT questions.*, text AS sentence FROM questions JOIN facts ON facts.id = fact_id
+        WHERE questions.id = ?
+        """,
+        (question_id,),
     ).fetchone()
     if question is None:
         raise RequestError("not_found")
@@ -280,11 +284,13 @@ def check_text(text: str) -> str:
 
 
 def grade_at_once(question: Row, given: str) -> bool | None:
-    """Return whether the answer is right, or None for a text, which the model has to read."""
+    """Return whether the answer is right, or None if the model has to read it."""
     if given == DONT_KNOW:
         return False
     if question["kind"] == "typed":
-        return None
+        # Somebody who has learned the sentence by heart is right. The model once said they were not.
+        by_heart = [question["answer"], question["sentence"]]
+        return True if any(is_same_text(given, text) for text in by_heart) else None
     return int(given) == find_right_option(json.loads(question["options"]))
 
 

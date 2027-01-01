@@ -356,7 +356,7 @@ One of these three:
 {"question_id": 32, "dont_know": true}
 ```
 
-The answer is saved before the reply. A choice and "I don't know" are graded at once. A typed answer gets `grading`, and the page asks with `GET api/study` until it is `graded`. It is right if it says what the question asks for, in any words. It does not need the other details of the notes, see [design.md](design.md#grading).
+The answer is saved before the reply. A choice and "I don't know" are graded at once. So is a typed answer that is the same text as the right answer or as the sentence from the notes: it is right, and `feedback` is null. Every other typed answer gets `grading`, and the page asks with `GET api/study` until it is `graded`. It is right if it says what the question asks for, in any words. It does not need the other details of the notes, see [design.md](design.md#grading).
 
 Control characters are removed from the text, and spaces at both ends. Then it must have 1 to 2,000 characters, as in the terminal version.
 
