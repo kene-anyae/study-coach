@@ -344,6 +344,31 @@ def test_an_older_file_does_not_replace_a_newer_one(open_page):
     expect(page.get_by_label("Or paste them here")).to_have_value(make_notes(New=5))
 
 
+@pytest.mark.parametrize("next_button", ["Progress", "Add my notes", None])
+def test_a_closed_dialog_does_not_take_the_focus_back_late(open_page, next_button):
+    """The browser tells the page a moment later that a dialog was closed, and much later if the
+    computer is busy. By then, somebody who uses only the keyboard can be on the next button.
+    """
+    page = open_page()
+    page.evaluate(
+        """() => window.addEventListener("close", (event) => {
+          if (!event.isTrusted) return;
+          event.stopImmediatePropagation();
+          window.tellNow = () => event.target.dispatchEvent(new Event("close"));
+          document.body.classList.add("is-late");
+        }, { capture: true })"""
+    )
+    button(page, "Settings").press("Enter")
+    expect(button(page, "Done")).to_be_focused()
+    page.keyboard.press("Escape")
+    if next_button is not None:
+        button(page, next_button).focus()
+    expect(page.locator("body.is-late")).to_be_attached()
+    page.evaluate("() => window.tellNow()")
+    expect(button(page, next_button or "Settings")).to_be_focused()
+    expect(page.locator("dialog h2")).to_have_count(0)  # what it has shown is gone
+
+
 def test_notes_that_were_not_saved_are_still_there(open_page):
     page = open_page()
     text = make_notes(Cells=3)

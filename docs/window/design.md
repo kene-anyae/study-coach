@@ -846,7 +846,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | Waiting for a question or a grade | The page itself |
 | A question or a grade that comes by itself while the focus is on the navigation, the header or a dialog | Stays there |
 | A change of the screen with the navigation | Stays on the navigation |
-| Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
+| Closing a dialog | The button that opened it. After saving notes: the main button of the new topic. But if the student is on another button already, it stays there, because the browser tells the page late that a dialog was closed |
 | Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
 
 Everything that can be clicked or typed into shows its focus. The question and the page itself do not: only the program puts the focus there, so that a screen reader goes on at the right place. A frame around them would look like a button.
