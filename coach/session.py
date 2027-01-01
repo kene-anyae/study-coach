@@ -28,6 +28,12 @@ def open_sessions(path: Path) -> Iterator[SqliteSaver]:
             saver = SqliteSaver(connection)
             try:
                 lock_sessions(saver, path)
+            except BaseException:
+                # Ctrl+C during the checks must not let closing the file checkpoint a -wal file
+                # belonging to another program or a damaged database.
+                keep_unchanged(connection, path)
+                raise
+            try:
                 yield saver
             except (sqlite3.Error, SessionError):
                 keep_unchanged(connection, path)

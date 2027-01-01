@@ -150,6 +150,13 @@ class CoachModel:
             # The ollama package does not check the form of a reply. It fails with one of these if
             # the reply is not a JSON object, its "error" is not a text, or it is nested too deeply.
             raise ModelError(f"Ollama sent a reply that cannot be read. {TRY_AGAIN}") from error
+        except ValidationError as error:
+            # ValidationError subclasses ValueError, so without this _ask() would retry it as bad
+            # model output. Only Ollama's own ChatResponse belongs here; LangChain's AIMessageChunk
+            # can fail for an empty reply (such as content: null), which counts as bad output.
+            if error.title != "ChatResponse":
+                raise
+            raise ModelError(f"Ollama sent a reply that cannot be read. {TRY_AGAIN}") from error
 
 
 def read_question(reply: str) -> str:
@@ -235,9 +242,11 @@ def not_reachable_error() -> ModelError:
 
 def is_ollama_installed() -> bool:
     """Look on the PATH, and in the folder where Ollama's Windows installer puts it."""
+    if shutil.which("ollama") is not None:
+        return True
     # A terminal that was open during the installation still has the old PATH.
-    installed = Path(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
-    return shutil.which("ollama") is not None or installed.is_file()
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    return bool(local_app_data) and Path(local_app_data, "Programs", "Ollama", "ollama.exe").is_file()
 
 
 def cloud_error(name: str) -> ModelError:
