@@ -191,8 +191,8 @@ def test_8_of_10_is_not_enough_and_the_next_round_starts_from_zero(open_page, se
     button(page, "See the result").click()
     expect(page.locator(".big")).to_have_text("8 of 10")
     expect(page.get_by_role("heading", name="Not yet")).to_be_visible()
-    expect(main(page)).to_contain_text("You need 9. The next round has new questions and starts "
-                                       "from zero, so this one does not hold you back.")
+    expect(main(page)).to_contain_text("You need 9. The next round starts from zero and asks in "
+                                       "other words, so this one does not hold you back.")
     expect(main(page)).to_contain_text("Go over these 2")
 
     # The result stays when the window gets the focus, although the program does not know it.
@@ -203,14 +203,131 @@ def test_8_of_10_is_not_enough_and_the_next_round_starts_from_zero(open_page, se
 
     button(page, "Explain and try again").click()
     expect(page.locator("h2")).to_have_text(["What went wrong", "Your notes"])
-    for missed, number in zip(page.locator(".missed li").all(), [9, 10]):
-        expect(missed.locator("p")).to_have_text(
-            [f"Question 1 about Cells fact number {number}?", "right", f"Cells fact number {number}"]
-        )
+    for missed, number, picked in zip(page.locator(".missed li").all(), [9, 10], [2, 1]):
+        expect(missed.locator("p")).to_have_text([
+            f"Question 1 about Cells fact number {number}?",
+            f"Your answer: wrong {picked}",
+            f"Reason {picked}.",
+            "Right answer: right",
+            f"Cells fact number {number}",
+        ])
     expect(button(page, "Practice first")).to_have_count(0)  # although it is on
     button(page, "Start a fresh round").click()
     marks = page.get_by_role("img", name="Question 1 of 10, 0 right, 0 wrong")
     expect(marks).to_be_visible()
+
+
+def test_what_went_wrong_shows_each_answer_and_why_it_was_not_right(open_page, server):
+    [cells] = add_parts(server, kind="mix", size=5)
+    data = server.data
+    start_run(data, MODEL, DAY, cells, "round")
+    write_all(data)
+    rows = read(data, "SELECT id FROM questions WHERE round_id = 1 ORDER BY position")
+    ids = [id for [id] in rows]
+    answer_question(data, MODEL, ids[0], option=2)
+    next_question(data, MODEL, DAY, ids[0])
+    answer_question(data, MODEL, ids[1], dont_know=True)
+    next_question(data, MODEL, DAY, ids[1])
+    answer_question(data, MODEL, ids[2], option=3)
+    next_question(data, MODEL, DAY, ids[2])
+    answer_question(data, MODEL, ids[3], text="one <b>line</b>\nand one more")
+    save_grade(data, ids[3], False, "There is <b>no</b> second line.")
+    next_question(data, MODEL, DAY, ids[3])
+    answer_question(data, MODEL, ids[4], text="right")
+    save_grade(data, ids[4], True, "Your notes say it like this.")
+
+    page = open_page()
+    button(page, "Continue with Cells").click()
+    button(page, "Count it as wrong").click()  # the coach has nothing to say against it
+    expect(page.locator(".verdict")).to_contain_text("Not correct")
+    button(page, "See the result").click()
+    expect(page.locator(".big")).to_have_text("1 of 5")
+
+    def question_about(number):
+        return f"Question 1 about Cells fact number {number}?"
+
+    def texts():
+        return [one.locator("p").all_inner_texts() for one in page.locator(".missed li").all()]
+
+    # The result has only what is right.
+    assert texts() == [
+        [question_about(number), "right", f"Cells fact number {number}"] for number in (1, 2, 4, 5)
+    ]
+    button(page, "Explain and try again").click()
+    expect(page.locator("h2")).to_have_text(["What went wrong", "Your notes"])
+    answer = "Right answer: right"
+    assert texts() == [
+        [question_about(1), "Your answer: wrong 2", "Reason 2.", answer, "Cells fact number 1"],
+        [question_about(2), "right", "Cells fact number 2"],
+        [question_about(4), "Your answer: one <b>line</b>\nand one more",
+         "There is <b>no</b> second line.", answer, "Cells fact number 4"],
+        [question_about(5), "Your answer: right", answer, "Cells fact number 5"],
+    ]
+
+
+def test_an_answer_that_is_the_sentence_from_the_notes_is_shown_once(open_page, server):
+    """Case and punctuation do not matter. What the coach says about an answer always stays."""
+    [cells] = add_parts(server, kind="mix", size=5, Cells=2)
+    data = server.data
+    start_run(data, MODEL, DAY, cells, "round")
+    write_all(data)
+    sentences = ["Most volcanoes form at the edges.", "Magma is molten rock."]
+    with data.transaction() as connection:
+        for position, sentence in enumerate(sentences):
+            answer = sentence.lower().removesuffix(".")
+            options = [{"text": "In the middle", "why": "Few do."}, {"text": answer, "why": None},
+                       {"text": "In the sea", "why": "Some do."}, {"text": "No", "why": "Yes."}]
+            connection.execute("UPDATE facts SET text = ? WHERE position = ?", (sentence, position))
+            connection.execute(
+                "UPDATE questions SET question = 'What is true?', answer = ? WHERE position = ?",
+                (answer, position),
+            )
+            connection.execute(
+                "UPDATE questions SET options = ? WHERE position = ? AND kind = 'choice'",
+                (json.dumps(options), position),
+            )
+
+    def count(text):
+        return main(page).inner_text().casefold().count(text.casefold().removesuffix("."))
+
+    page = open_page()
+    button(page, "Continue with Cells").click()
+    for answer in ["In the middle", "I don't know", "most volcanoes"]:
+        page.clock.run_for(500)  # otherwise, this can be the second click of a double click
+        page.locator("button.option, #dont-know", has_text=answer).click()
+        expect(page.locator(".option.right")).to_have_text(
+            "✓ most volcanoes form at the edges From your notes", use_inner_text=True
+        )
+        assert count(sentences[0]) == 1, answer
+        expect(page.locator(".option.wrong")).to_have_count(1 if answer == "In the middle" else 0)
+        button(page, "That was a misclick").click()
+        expect(page.locator(".option.right")).to_have_count(0)
+    page.clock.run_for(500)
+    option(page, "In the sea").click()
+    button(page, "Next question").click()
+
+    field(page).fill("wrong")
+    button(page, "Check my answer").click()
+    expect(page.locator(".waiting")).to_be_visible()
+    [[typed]] = read(data, "SELECT id FROM questions WHERE kind = 'typed' AND round_id = 1")
+    save_grade(data, typed, False, "No: magma is molten rock.")
+    ask_again(page)
+    expect(page.locator(".verdict")).to_have_text(
+        "Not correct From your notes Magma is molten rock. No: magma is molten rock.",
+        use_inner_text=True,
+    )
+    button(page, "See the result").click()
+    missed = page.locator(".missed li")
+    for place_, sentence in zip([0, 1], sentences):
+        expect(missed.nth(place_).locator("p")).to_have_text(["What is true?", sentence])
+    button(page, "Explain and try again").click()
+    expect(missed.first.locator("p")).to_have_text([
+        "What is true?", "Your answer: In the sea", "Some do.", f"Right answer: {sentences[0]}"
+    ])
+    expect(missed.last.locator("p")).to_have_text([
+        "What is true?", "Your answer: wrong", "No: magma is molten rock.",
+        f"Right answer: {sentences[1]}",
+    ])
 
 
 def test_reviews_with_every_result(open_page, server):
@@ -523,6 +640,115 @@ def test_a_round_with_the_keyboard_alone_and_what_is_read_out(open_page, server)
     page.keyboard.press("Enter")
     expect(button(page, "Back to topics")).to_be_focused()
     assert heard() == ["2 of 2. Mastered. It comes back in 3 days, with 4 questions."]
+
+
+def shows_its_focus(page):
+    """Say if the element with the focus looks different because of it."""
+    return page.evaluate(
+        """() => {
+            const one = document.activeElement;
+            // The radio button of a theme cannot be seen. The picture next to it has the frame.
+            const shown = one.matches(".themes input") ? one.nextElementSibling : one;
+            const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(shown);
+            const isMarked = one.matches("textarea") && boxShadow !== "none";
+            return isMarked || (outlineStyle !== "none" && outlineWidth !== "0px");
+        }"""
+    )
+
+
+def test_only_what_can_be_clicked_or_typed_into_shows_its_focus(open_page, server):
+    """The program puts the focus on the question and on the page. There, a frame only irritates."""
+    [cells] = add_parts(server, kind="mix", size=5, Cells=2)
+    page = open_page()
+
+    def press_tab_through_everything():
+        """Once around, from what has the focus. Each has to show it. Return the names."""
+        names, without = [], []
+        for _ in range(40):
+            page.keyboard.press("Tab")
+            name = page.evaluate(
+                "() => { const one = document.activeElement; return one === document.body ? ''"
+                " : one.id || one.value || one.innerText; }"
+            )
+            if name == "":  # past the last element, the focus leaves the page for a moment
+                continue
+            if name in names:
+                break
+            names.append(name)
+            if not shows_its_focus(page):
+                without.append(name)
+        assert without == []
+        return names
+
+    button(page, "Start Cells").focus()
+    page.keyboard.press("Enter")
+    expect(button(page, "Start the round")).to_be_focused()
+    assert shows_its_focus(page)
+    page.keyboard.press("Enter")
+    expect(page.locator(".waiting")).to_be_visible()
+    expect(main(page)).to_be_focused()
+    assert not shows_its_focus(page)
+    write_all(server.data)
+    ask_again(page)
+    expect(question(page)).to_be_focused()
+    assert not shows_its_focus(page)
+    names = press_tab_through_everything()
+    assert names[:5] == ["option-0", "option-1", "option-2", "option-3", "dont-know"]
+
+    option(page, "right").press("Enter")
+    expect(button(page, "Next question")).to_be_focused()
+    assert shows_its_focus(page)
+    page.keyboard.press("Enter")
+    expect(field(page)).to_be_focused()
+    assert shows_its_focus(page)
+    assert press_tab_through_everything()[:2] == ["main-button", "dont-know"]
+
+    button(page, "Settings").press("Enter")
+    expect(button(page, "Done")).to_be_focused()
+    assert {"late-night", "mix", "5"} <= set(press_tab_through_everything())
+    page.keyboard.press("Escape")
+    button(page, "Topics").press("Enter")
+    button(page, "Add notes").press("Enter")
+    expect(page.get_by_label("Choose a file")).to_be_focused()
+    assert shows_its_focus(page)
+    assert "notes" in press_tab_through_everything()
+
+
+def test_a_short_message_does_not_come_along_to_the_next_question(open_page, server):
+    """But one that belongs to the new place stays."""
+    add_parts(server, size=5, practice=True, Cells=5)
+    server.worker.start()
+    page = open_page()
+    button(page, "Start Cells").click()
+    button(page, "Practice first").click()
+    for number in range(1, 5):
+        expect(place(page)).to_have_text(f"Practice {number} of 4, does not count")
+        give_answer(page)
+        last = number == 4
+        page.clock.run_for(10_000)
+        expect(toast(page)).to_be_hidden()
+        button(page, "Start the round" if last else "Next question").click()
+    wait_for(page, question(page))
+    expect(toast(page)).to_have_text("Now it counts.")
+    assert toast(page).is_visible()
+
+    give_answer(page)
+    button(page, "That was a misclick").click()
+    expect(toast(page)).to_have_text("Taken back. Answer again.")
+    assert toast(page).is_visible()
+    option(page, "right").click()
+    expect(button(page, "Next question")).to_be_visible()
+    button(page, "Next question").click()
+    expect(place(page)).to_have_text("Question 2 of 5")
+    # Not expect(...).to_be_hidden(), because it waits until the message goes away by itself.
+    assert toast(page).is_hidden()
+
+    button(page, "Stop").click()
+    expect(page.locator("h1")).to_have_text("What do you want to study?")
+    expect(toast(page)).to_have_text("Saved. The Question tab goes on right here.")
+    assert toast(page).is_visible()
+    button(page, "Question").click()
+    assert toast(page).is_hidden()
 
 
 def test_waiting_is_read_out_once_while_the_program_still_looks_for_the_model(open_page, server):
@@ -1001,7 +1227,9 @@ def write_everywhere(server, text):
     """Put this text in every place where the notes or the model have written something."""
     options = json.dumps([{"text": f"{text} {n}", "why": text if n else None} for n in range(4)])
     with server.data.transaction() as connection:
-        connection.execute("UPDATE questions SET question = ?, answer = ?", (text, text))
+        # The right option has the number 0. As the same text as the fact, it would be shown once.
+        answer = f"{text} 0"
+        connection.execute("UPDATE questions SET question = ?, answer = ?", (text, answer))
         connection.execute("UPDATE questions SET options = ? WHERE kind = 'choice'", (options,))
         connection.execute("UPDATE questions SET feedback = ? WHERE correct IS NOT NULL", (text,))
         connection.execute("UPDATE facts SET text = ?", (text,))
@@ -1038,6 +1266,8 @@ def each_stage(page, server, model, text):
     answer_question(data, MODEL, *choice, dont_know=True)
     show()
     yield "I don't know"
+    undo_answer(data, MODEL, *choice)
+    answer_question(data, MODEL, *choice, option=1)
     next_question(data, MODEL, DAY, *choice)
     show()
     yield "typed"
@@ -1081,7 +1311,7 @@ def test_each_stage_is_safe_and_readable_and_fits(open_page, server, model):
 # How often the text has to be there at least. Once for all other stages.
 MENTIONS = {
     "notes": 6, "choice": 6, "wrong choice": 8, "typed": 2, "wrong text": 6, "result": 4,
-    "what went wrong": 9, "problem": 2,
+    "what went wrong": 11, "problem": 2,
 }
 
 

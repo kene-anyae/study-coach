@@ -313,9 +313,12 @@ class Student:
             assert shown["mastered"] == (part.step is not None)
             days = None if part.due is None else max(0, (part.due - self.today).days)
             assert shown["comes_back_in"] == days
-            assert shown["open_run"] == (
-                run and {"type": run.type, "position": run.position, "size": run.size}
-            )
+            assert shown["open_run"] == (run and {
+                "type": run.type,
+                "position": run.position,
+                "size": run.size,
+                "right": run.marks.count("right"),
+            })
 
         study = get_study(self.data, MODEL)
         if self.part is None or self.part.run is None:

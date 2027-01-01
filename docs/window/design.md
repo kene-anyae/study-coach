@@ -248,6 +248,8 @@ Checked before the window opens: open the file, `PRAGMA quick_check(1)`, then `P
 
 `parse_notes()` from `coach/notes.py` finds the topic and the parts, by the same rules and with the same errors as in the terminal version. For pasted notes without a `#` line, the topic is `My notes`. For a file it is the file's name.
 
+Two messages are the window's own, because those of the terminal version say "category" or do not help: one if there is no part, and one if the space after `##` is missing. They are in [api.md](api.md#post-apinotescheck). The other messages of `coach/notes.py` have no such word and stay.
+
 A file is read by the program and not by the page, because `decode()` in `coach/notes.py` also reads UTF-16 and refuses other files with a clear message. The page then puts the text into the same field as pasted notes.
 
 ### What counts as a fact
@@ -453,7 +455,7 @@ Before each step it looks into the database. The first line that fits is done:
 | A reply has the wrong form, or the check finds not exactly one right option | The draft is thrown away. The next try also gets its question under `already_asked`, because without that the model wrote the same one again. 3 tries |
 | 3 tries were not enough | The fact gets `failed = 1` and is not used any more, until "Try again" or new notes. The next fact is taken. If all others are in the run already, one of them gets a second, different question |
 | 3 facts in a row fail, or none is left | The worker stops for this part. The page says so and has the button "Try again", which sets `failed` back to 0. Opening another part also starts the worker again |
-| A grade fails 3 times | The answer counts as not correct, with this text: `The coach could not grade this answer. Compare it with your notes, and change the grade if you were right.` The same rule as in the terminal version |
+| A grade fails 3 times | The answer counts as not correct, with this text: `The coach could not grade this answer. Compare it with your notes.` The button to change the grade is right below it. The same rule as in the terminal version |
 | Ollama disappears, or reports an error | Nothing is lost, because nothing was saved yet. The page says what is wrong. The worker tries again after 10 seconds, or at once after "Try again". The message goes away with the first request that works |
 | The topic is deleted or its notes are replaced meanwhile | The finished question finds its fact gone and is dropped |
 | The student opens another part meanwhile | The question is finished and saved for later. Then the new part comes first |
@@ -627,9 +629,9 @@ What it does and says stays the same, and its tests stay as they are.
 | `coach/model.py` | `_ask` becomes `ask` and gets `tries=MAX_TRIES`. The window uses `tries=1`, because it counts its own tries |
 | `coach/model.py` | `CoachModel` gets `max_tokens=400`. The window passes 700 |
 
-Used without a change: `parse_notes`, `decode`, `clean_text`, `MAX_FILE_BYTES`, `find_fence`, `ends_code_block` and `LIST_MARKER` from `coach/notes.py`, and `tidy`, `check_ollama`, `OLLAMA_URL`, `GRADE_RULES`, `Grade`, `read_grade` from `coach/model.py`. `coach/__init__.py` switches tracing and proxies off for the window too, because it runs at the first import from `coach`.
+Used without a change: `parse_notes`, `find_headings`, `count_property_lines`, `decode`, `clean_text`, `MAX_FILE_BYTES`, `MAX_NAME_LENGTH`, `find_fence`, `ends_code_block` and `LIST_MARKER` from `coach/notes.py`, and `tidy`, `check_ollama`, `OLLAMA_URL`, `GRADE_RULES`, `Grade`, `read_grade` from `coach/model.py`. `coach/__init__.py` switches tracing and proxies off for the window too, because it runs at the first import from `coach`.
 
-One message of `coach/notes.py` says "category", where the window says "part": `There is no ## heading. Each category starts with one, like: ## Cells`. It can be understood, so it stays.
+One message of `coach/notes.py` says "category", where the window says "part": `There is no ## heading. Each category starts with one, like: ## Cells`. The window looks for this case itself and never shows it, see [Notes and facts](#notes-and-facts).
 
 ## Security and privacy
 
@@ -675,17 +677,19 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Where | Here |
 |---|---|
 | Before a round | Title "Your notes" and the blocks of the part, instead of "The short version". `item` blocks become a list, `text` a paragraph, `heading` an `h3`, `table` and `code` a `pre` that scrolls sideways |
-| After a round that was not enough | The same page, with "What went wrong" and the missed questions above the notes, and no practice |
+| The result of a round that was not enough | It says that the next round starts from zero and asks in other words. It does not promise new questions, because there are only as many as the part has facts |
+| After a round that was not enough | The same page, with "What went wrong" and the missed questions above the notes, and no practice. Each one has what the student answered and why that was not right, then the right answer. After "I don't know", and in the result, there is only the right answer |
 | After a choice | The right option is marked, and the option that was picked has its reason in small text. Below the options: "From your notes" and the sentence. The other two options get no reason |
 | After a typed answer | The grade, the right answer if it was wrong, "From your notes" and the sentence, then the model's explanation in small text |
 | The name of the part | At the top left of the card, as in the mockup. It is the `h1` of the notes, the question and the result |
 | Before a round | The button says "Start a fresh round" only after a round that was not enough |
 | Question, with nothing open | "No question open" as in the mockup. "Go on" leads to the first part with a review today, otherwise to the next part of the topic that was used last |
 | "I don't know" | "Here is the answer", the right answer and the sentence. For a choice, "That was a misclick" works. For a typed question there is no button to change the grade |
+| The right answer is the sentence from the notes | It is shown once, see [The same text twice](#the-same-text-twice) |
 | A question is not ready | The moving line, and "The coach is writing your question. The first one can take a minute." |
-| A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10" |
+| A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10". On Topics, its bar then shows this round: how many of its questions are right so far. An open practice says "Practice 2 of 4" and does not change the bar, because it does not count. An open review does not change it either, because the part is still mastered. On Progress, every bar shows the last result |
 | Card of a topic | At the bottom a link "Delete this topic" |
-| First start | The second point says "Read the part once, then answer one question at a time." |
+| First start | The second point says "Read the part once, then answer one question at a time." The third says "at least 90 %" and not "9 of 10", because a short part has fewer questions |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
 | Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. The buttons of a result do the same below the missed questions. With two columns, "Add notes" does it too. With one column it stands below the topics |
 | Other languages | Every text from the notes, the model or the student has `dir="auto"`, and a name inside one of our sentences is in a `bdi`. So an Arabic text begins at the right, its bullets are there too, and its full stop is on the left |
@@ -700,7 +704,7 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Replace | Replace the notes for "Photosynthesis"? | Parts with the same name keep their progress. *If parts are gone:* These parts are not in the new notes. They are removed together with their progress: Calvin cycle. *If a run starts again:* An open round starts again, because its notes have changed: Light reactions. | Replace the notes, Cancel |
 | Delete | Delete "Photosynthesis"? | Its notes, questions and progress are removed from this computer. Your own file is not touched. | Delete this topic, Keep it |
 
-**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` Notes that were not saved are still in the field when the dialog is opened again. "Add this topic" works only while the dialog shows what was found in exactly the text that is in the field. If the check itself fails, for example because the disk is full, the button works too.
+**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` If there is no line with `#`: `The topic is called "My notes", because there is no title line like this: # Biology` In the usual window, all of this can be read without scrolling if the notes have two parts. Notes that were not saved are still in the field when the dialog is opened again. "Add this topic" works only while the dialog shows what was found in exactly the text that is in the field. If the check itself fails, for example because the disk is full, the button works too.
 
 **The order of requests.** Everything that changes or returns what is saved is sent one after the other. So the last click is the one that is saved, and an older reply never replaces a newer one. `notes/read` and `notes/check` can take longer and change nothing. They are sent at once, and only the reply to the newest one is shown.
 
@@ -708,7 +712,21 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 
 **An older page.** Before a part is opened, the page asks for Home, because the day or the topics can have changed. After `not_now` and `not_found` it shows what is there now, without a message. What the student has typed stays in the page until the window is closed, also after a look at another screen.
 
+**Short messages** belong to what was on the screen when they came. If the student goes to another screen, or to another place on the Question screen, they are gone and cover nothing there. One that comes with the new screen stays, such as "Saved. ..." after "Stop".
+
 **Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. In the same way, a reply about a run never brings the Question screen back if the student has left it. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
+
+### The same text twice
+
+The right answer to a typed question is a sentence, and often exactly the one from the notes. Then the student would read it twice, one below the other. `is_same_text()` in `window/facts.py` compares them. Case and punctuation do not matter. Other signs do, as in `m * a` and `m / a`, and so does a minus.
+
+| Where | What is shown if they are the same |
+|---|---|
+| After a typed answer, or "I don't know" there | Only "From your notes" and the sentence |
+| After a choice, or "I don't know" there | The right option is marked and says "From your notes" in small text. Nothing is repeated below the options |
+| In the result and in "What went wrong" | The sentence, marked like an answer |
+
+What the coach wrote about an answer always stays, also if it says the same once more.
 
 ### Colors
 
@@ -760,6 +778,8 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | A change of the screen with the navigation | Stays on the navigation |
 | Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
 | Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
+
+Everything that can be clicked or typed into shows its focus. The question and the page itself do not: only the program puts the focus there, so that a screen reader goes on at the right place. A frame around them would look like a button.
 
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
 - **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.

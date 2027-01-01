@@ -26,10 +26,8 @@ TROUBLE_PAUSE = 10  # after a request that has failed
 
 MAX_FAILED_FACTS = 3  # in a row. Then the notes are the problem, and not one fact
 
-COULD_NOT_GRADE = (
-    "The coach could not grade this answer. Compare it with your notes, and change the grade if "
-    "you were right."
-)
+# It is shown again with "What went wrong", where the grade cannot be changed any more.
+COULD_NOT_GRADE = "The coach could not grade this answer. Compare it with your notes."
 
 # The title and the text for each state of the model.
 STATES = {

@@ -513,8 +513,7 @@ def test_an_answer_that_the_coach_cannot_grade(open_page, server, model):
     server.worker.step()
     ask_again(page)
     expect(page.locator(".verdict")).to_contain_text(
-        "The coach could not grade this answer. Compare it with your notes, and change the grade "
-        "if you were right."
+        "The coach could not grade this answer. Compare it with your notes."
     )
     button(page, "I was right, change the grade").click()
     expect(page.locator(".verdict")).not_to_contain_text("could not grade")

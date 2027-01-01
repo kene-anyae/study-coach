@@ -160,6 +160,7 @@ OPEN_QUESTION = {
     "right_option": None,
     "answer": None,
     "sentence": None,
+    "same_text": None,
     "reason": None,
     "feedback": None,
 }
@@ -167,6 +168,7 @@ GRADED = {
     "state": "graded",
     "answer": "five",
     "sentence": "RuBP has five carbon atoms.",
+    "same_text": False,
     "right_option": 2,
 }
 
@@ -568,8 +570,11 @@ def test_the_result_of_a_round_that_was_enough(data):
             "missed": [
                 {
                     "question": "Question 1 about First fact number 10?",
+                    "given": "right",
+                    "why": None,  # the student has changed the grade
                     "answer": "right",
                     "sentence": "First fact number 10",
+                    "same_text": False,
                 }
             ],
             "next_part": {"id": second, "name": "Second"},
@@ -616,6 +621,53 @@ def test_a_round_that_was_not_enough(data):
     assert study["run"]["marks"] == [None] * 10
     assert facts_in_run(data)[:2] == ["Cells fact number 11", "Cells fact number 1"]
     assert read(data, "SELECT last_right, last_total FROM parts") == [(8, 10)]
+
+
+def test_what_went_wrong_says_what_was_answered_and_why_it_was_not_right(data):
+    [part_id] = add_notes(data, Cells=5)
+    change_settings(data, kind="mix", size=5)  # 3 choices, then 2 typed answers
+    study = start(data, part_id)
+    for answer in ({"option": "wrong 3"}, {"dont_know": True}, {"option": "right"},
+                   {"text": "No idea"}, {"dont_know": True}):
+        question = question_of(study)
+        if "option" in answer:
+            answer = {"option": question["options"].index(answer["option"])}
+        answer_question(data, MODEL, question["id"], **answer)
+        if "text" in answer:
+            grade_answer(data)
+        study = next_question(data, MODEL, DAY, question["id"])
+
+    def missed(number, given, why):
+        return {
+            "question": f"Question 1 about Cells fact number {number}?", "given": given, "why": why,
+            "answer": "right", "sentence": f"Cells fact number {number}", "same_text": False,
+        }
+
+    assert get_study(data, MODEL)["notes"]["missed"] == [
+        missed(1, "wrong 3", "Reason 3."),
+        missed(2, None, None),
+        missed(4, "No idea", "Your notes say it like this."),
+        missed(5, None, None),
+    ]
+    assert study["result"]["missed"] == get_study(data, MODEL)["notes"]["missed"]
+
+
+@pytest.mark.parametrize("kind", ["choice", "typed"])
+@pytest.mark.parametrize(
+    "answer, is_same", [("rubp has five carbon atoms", True), ("five carbon atoms", False)]
+)
+def test_an_answer_that_is_the_sentence_from_the_notes(data, kind, answer, is_same):
+    question = write_about_rubp(data, kind)
+    with data.transaction() as connection:
+        connection.execute("UPDATE questions SET answer = ?", (answer,))
+    assert question_of(get_study(data, MODEL))["same_text"] is None  # not before the answer
+    answer_question(data, MODEL, question["id"], dont_know=True)
+    graded = question_of(get_study(data, MODEL))
+    assert (graded["same_text"], graded["answer"]) == (is_same, answer)
+    with data.transaction() as connection:
+        connection.execute("UPDATE rounds SET position = size")
+    [missed] = get_study(data, MODEL)["notes"]["missed"]
+    assert (missed["same_text"], missed["answer"]) == (is_same, answer)
 
 
 def test_reviews_from_the_first_to_the_last(data):
