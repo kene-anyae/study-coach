@@ -106,6 +106,7 @@ export function isSecondClick(event) {
 /* ---------- The dialog ---------- */
 
 let focusAfterDialog = ""; // the id of an element
+let openedFrom = null; // the element that had the focus before
 
 /** Open the dialog, or show something else in the open one. The focus goes to `autofocus`. */
 export function openDialog(html) {
@@ -117,7 +118,8 @@ export function openDialog(html) {
     speak(document.getElementById("dialog-title").textContent);
     dialogBody.querySelector("[autofocus]").focus();
   } else {
-    focusAfterDialog = document.activeElement.id;
+    openedFrom = document.activeElement;
+    focusAfterDialog = openedFrom.id;
     // While a dialog is open, a screen reader does not read anything outside of it.
     dialog.append(spoken);
     dialog.showModal();
@@ -145,7 +147,11 @@ dialog.addEventListener("close", () => {
   if (dialog.open) return; // the browser tells it a moment later. By then, another one can be open
   dialogBody.replaceChildren(); // so a late reply finds nothing here that it could change
   document.body.append(spoken);
-  focusOn(focusAfterDialog);
+  // The browser has put the focus back at once, if the element is still there. If it is on another
+  // one by now, the student has gone on already, and the next Enter is meant for that one.
+  const focused = document.activeElement;
+  const hasGoneOn = ![openedFrom, document.body].includes(focused) && !dialog.contains(focused);
+  if (!hasGoneOn) focusOn(focusAfterDialog);
 });
 
 // A click next to the dialog closes it. The second click of a double click does not, because the
