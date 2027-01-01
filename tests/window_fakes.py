@@ -63,18 +63,95 @@ def read(data, query, *values):
         return [tuple(row) for row in connection.execute(query, values)]
 
 
-def write_question(data):
-    """Write one question, as the worker does it. Return its fact, or None if nothing is missing.
+def make_options(number):
+    """Return 4 options. The right one is always "right", and not always in the same place."""
+    options = [{"text": f"wrong {n}", "why": f"Reason {n}."} for n in (1, 2, 3)]
+    options.insert(number % 4, {"text": "right", "why": None})
+    return options
 
-    The right option is always "right", and it is not always in the same place.
+
+class FakeModel:
+    """Stands in for LocalModel. It writes numbered questions, and only "right" is right.
+
+    What a test can change at any time:
+
+        problems       the ModelError for a function, such as {"grade": ModelError("", "lost")}.
+                       {"check": ModelError("", "missing")} is over after a download
+        bad_questions  for so many of the next questions, 3 tries are not enough
+        bad_grades     the same for grades
+        while_writing  a function: what the student does while a question is being written
+        progress       what the download tells, as pairs of bytes: (done, total)
+        may_go_on      an event. After clear(), writing, grading and the download wait for set()
+
+    `calls` has the name of each function that was called.
     """
+
+    def __init__(self):
+        self.calls = []
+        self.problems = {}
+        self.bad_questions = 0
+        self.bad_grades = 0
+        self.while_writing = lambda: None
+        size = 3_324_162_340
+        self.progress = [(0, 0), (1_200_000_000, size), (size, size)]
+        self.may_go_on = threading.Event()
+        self.may_go_on.set()
+
+    def check(self):
+        self._begin("check")
+
+    def download(self, go_on):
+        self._begin("download")
+        for done, total in self.progress:
+            if not go_on(done, total):
+                return
+            self._wait()
+        self.problems.pop("check", None)
+
+    def write(self, kind, part, facts, fact, asked, between):
+        # Imported here, because it takes more than a second, and not every test needs it.
+        from window.questions import Draft
+
+        self._begin("write")
+        self.while_writing()
+        self._wait()
+        if kind == "choice":
+            between()
+        if self.bad_questions > 0:
+            self.bad_questions -= 1
+            return None
+        options = make_options(facts.index(fact)) if kind == "choice" else None
+        return Draft(f"Question {len(asked) + 1} about {fact}?", "right", options)
+
+    def grade(self, facts, fact, question, answer):
+        from coach.model import Grade
+
+        self._begin("grade")
+        self._wait()
+        if self.bad_grades > 0:
+            self.bad_grades -= 1
+            return None
+        return Grade(explanation="Your notes say it like this.", correct=answer == "right")
+
+    def free_memory(self):
+        self._begin("free_memory")
+
+    def _begin(self, name):
+        self.calls.append(name)
+        if name in self.problems:
+            raise self.problems[name]
+
+    def _wait(self):
+        # Not for ever, so a broken test ends with an error.
+        assert self.may_go_on.wait(timeout=30)
+
+
+def write_question(data):
+    """Write one question, as the worker does it. Return its fact, or None if nothing is missing."""
     job = find_question_to_write(data)
     if job is None:
         return None
-    options = None
-    if job["kind"] == "choice":
-        options = [{"text": f"wrong {n}", "why": f"Reason {n}."} for n in (1, 2, 3)]
-        options.insert(job["fact_id"] % 4, {"text": "right", "why": None})
+    options = make_options(job["fact_id"]) if job["kind"] == "choice" else None
     question = f"Question {len(job['asked']) + 1} about {job['fact']}?"
     save_question(data, job["fact_id"], job["kind"], question, "right", options)
     return job["fact"]
