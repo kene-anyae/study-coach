@@ -23,6 +23,7 @@ from importlib.metadata import (
     version,
 )
 from pathlib import Path
+from types import CodeType
 
 from window.server import FILES, PAGE, PROJECT
 
@@ -35,8 +36,8 @@ MORE_LICENSES = PROJECT / "tools" / "licenses"
 
 FONTS = {"Atkinson Hyperlegible": "atkinson-OFL.txt", "Gabarito": "gabarito-OFL.txt"}
 
-# PyInstaller takes along every package that is mentioned somewhere. These are large, and nothing
-# in the window uses them: pytest/_pytest and pygments help to test LangSmith, setuptools builds cffi.
+# PyInstaller takes along every package that is mentioned somewhere. Nothing in the window uses
+# these: two are for tests, Pygments is for the command line of httpx, and setuptools builds cffi.
 NOT_USED = ["pytest", "_pytest", "pygments", "setuptools"]
 
 MUST_BE_IN = {"window", "coach", "webview", "httpx", "ollama", "pydantic", "langchain_ollama"}
@@ -237,19 +238,21 @@ def check_private_texts(folder: Path, modules: dict[str, bytes], private: list[s
 
 def find_private_text(content: bytes, private: list[str]) -> str | None:
     """Return the first of the private texts that is in the content, or None."""
-    # Programs for Windows often save text with two bytes for each character (UTF-16), and it can
-    # begin at an odd place.
-    texts = [
-        content.decode("utf-8", "replace"),
-        content.decode("utf-16-le", "replace"),
-        content[1:].decode("utf-16-le", "replace"),
-    ]
+    content = content.lower()
     for wanted in private:
-        # A path can also have "/", or two "\" in code. And "ann" is not in "annotated".
-        words = [re.escape(word) for word in re.split(r"[\\/]+", wanted)]
-        pattern = rf"(?<![a-z0-9]){r'[\\/]+'.join(words)}(?![a-z0-9])"
-        if any(re.search(pattern, text, re.IGNORECASE) for text in texts):
-            return wanted
+        # Programs for Windows often save text with two bytes for each character. The second one
+        # of a usual letter is 0.
+        for encoding, zero in [("utf-8", b""), ("utf-16-le", b"\0")]:
+            words = [word.encode(encoding).lower() for word in re.split(r"[\\/]+", wanted)]
+            if words[-1] not in content:  # nearly always, and much faster than the pattern
+                continue
+            # A path can also have "/", or two "\" in code.
+            pattern = (rb"(?:[\\/]" + zero + rb")+").join(re.escape(word) for word in words)
+            if len(words) == 1:  # a name. "ann" is not in "annotated"
+                letter = rb"[a-z0-9]" + zero
+                pattern = rb"(?<!" + letter + rb")" + pattern + rb"(?!" + letter + rb")"
+            if re.search(pattern, content):
+                return wanted
     return None
 
 
@@ -267,9 +270,9 @@ def top_names(modules: dict[str, bytes]) -> set[str]:
 
 
 def read_program(file: Path) -> dict[str, bytes]:
-    """Unpack what PyInstaller has put into the program: the name and the code of each module.
+    """Return the name of each module that PyInstaller has put into the program, and its texts.
 
-    PyInstaller can do that too. But the tests run without PyInstaller, and its way of saving is
+    PyInstaller can read this too. But the tests run without PyInstaller, and its way of saving is
     short: at the end are 88 bytes that say where the list of the parts is. Each line of the list
     has 18 bytes of numbers and a name. See PyInstaller/archive/readers.py.
     """
@@ -281,27 +284,45 @@ def read_program(file: Path) -> dict[str, bytes]:
     modules = {}
     position = list_start
     while position < list_start + list_size:
-        line_size, start, size, _, is_packed, kind = struct.unpack(
+        line_size, start, size, _, _, kind = struct.unpack(
             "!IIIIBc", archive[position : position + 18]
         )
         name = archive[position + 18 : position + line_size].rstrip(b"\0").decode()
         part = archive[start : start + size]
         if kind == b"z":  # an archive inside the archive, with nearly all modules
             modules |= read_modules(part)
-        else:
-            modules[name] = zlib.decompress(part) if is_packed else part
+        elif kind in (b"s", b"m"):  # the program itself, and what has to run before it
+            modules[name] = read_code(part)
+        elif kind != b"o":  # a setting, which is only a name
+            raise PackageError(f"PyInstaller has put something unknown into the program: {name}")
         position += line_size
     return modules
 
 
 def read_modules(archive: bytes) -> dict[str, bytes]:
-    """Unpack the inner archive. Its bytes 8 to 11 say where its list begins."""
+    """Read the inner archive. Its bytes 8 to 11 say where its list begins."""
     lines = marshal.loads(archive[int.from_bytes(archive[8:12]) :])
     return {
-        name: zlib.decompress(archive[start : start + size])
+        name: read_code(archive[start : start + size])
         for name, (_, start, size) in lines
         if size  # a folder without __init__.py has no code
     }
+
+
+def read_code(packed: bytes) -> bytes:
+    return "\n".join(find_texts(marshal.loads(zlib.decompress(packed)))).encode(errors="replace")
+
+
+def find_texts(code: CodeType) -> list[str]:
+    """Return all names and texts in compiled code.
+
+    The bytes of the code are not good enough for a search. There, the next thing follows a text
+    without a gap, so "ann" can look like a part of "annr".
+    """
+    texts = [code.co_filename, *code.co_names, *code.co_varnames]
+    for value in code.co_consts:
+        texts += find_texts(value) if isinstance(value, CodeType) else [str(value)]
+    return texts
 
 
 if __name__ == "__main__":
