@@ -27,6 +27,15 @@ from window.data import Data
 PROJECT = Path(__file__).parent.parent
 PYTHON = Path(sys.executable).with_name("pythonw.exe")  # the one without a terminal
 
+# The same as `-m window`, but Playwright can look at the page in the real window. WebView2 then
+# writes the number of its port into a file. It also has an environment variable for that, and
+# ignores it if the program runs as administrator, as on GitHub.
+WINDOW_WITH_A_PORT = """
+import runpy, webview
+webview.settings["REMOTE_DEBUGGING_PORT"] = 0
+runpy.run_module("window", run_name="__main__")
+"""
+
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32")
@@ -136,12 +145,7 @@ class Program:
         assert kernel32.SetInformationJobObject(
             self.job, 9, ctypes.byref(limits), ctypes.sizeof(limits)
         )
-        # Lets Playwright look at the page in the real window. WebView2 reads this by itself, and
-        # writes the number of the port into a file.
-        environment = os.environ | {
-            "STUDY_COACH_DATA": str(data),
-            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=0",
-        }
+        environment = os.environ | {"STUDY_COACH_DATA": str(data)}
         # The program waits until it is in the job. Otherwise it could start a process before.
         create_suspended = 0x4
         self.process = subprocess.Popen(
@@ -253,7 +257,7 @@ def test_the_real_window(tmp_path):
     data = tmp_path / "data"
     port_file = data / "webview" / "EBWebView" / "DevToolsActivePort"
 
-    with Program(["Study Coach.pyw"], data) as first:
+    with Program(["-c", WINDOW_WITH_A_PORT], data) as first:
         window = first.wait_for_window()
         assert user32.SendMessageW(window, WM_GETICON, 1, None)
         port = wait_until(lambda: read_port(port_file), 20)
@@ -284,9 +288,9 @@ def test_the_real_window(tmp_path):
 @needs_desktop
 @needs_webview2
 def test_nothing_is_left_if_the_program_is_killed(tmp_path):
-    with Program(["-m", "window"], tmp_path) as program:
+    with Program(["Study Coach.pyw"], tmp_path) as program:
         window = program.wait_for_window()
-        wait_until((tmp_path / "webview" / "EBWebView" / "DevToolsActivePort").exists, 20)
+        wait_until(lambda: shows_picture(window), 20)
         process = wintypes.DWORD()
         user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(process))
         os.kill(process.value, 9)
