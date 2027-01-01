@@ -13,10 +13,10 @@ There are two versions:
 
 ## Set it up
 
-For the window. You need Windows 11, an internet connection, and about 8 GB of free disk space, most of it for the AI model and the program that runs it. You do this once.
+For the window. You need Windows 11, an internet connection, and about 10 GB of free disk space, most of it for the AI model and the program that runs it. You do this once.
 
 1. **Install Python.** Open [the page of Python 3.14](https://www.python.org/downloads/release/python-31410/), scroll down to "Files" and download the "Windows installer (64-bit)". Open the downloaded file. If it offers to add Python to the PATH, tick that box. Then click "Install Now".
-2. **Get Study Coach.** Download [this ZIP file](https://github.com/kene-anyae/study-coach/archive/refs/heads/main.zip). Right-click it, choose "Extract All", and pick a place where the folder can stay, such as Documents.
+2. **Get Study Coach.** Download [this ZIP file](https://github.com/kene-anyae/study-coach/archive/refs/heads/main.zip). Right-click it, choose "Extract All", and pick a new folder directly in your own user folder (not Documents, because OneDrive often syncs the thousands of files in `.venv`).
 3. **Open the folder** until you see a file with the name `Study Coach`. Right-click an empty place in this folder and choose "Open in Terminal". A window for typing commands opens.
 4. **Install what the program needs.** Copy the first line into that window and press Enter. When it is done, do the same with the second one, which takes a few minutes:
 

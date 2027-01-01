@@ -34,12 +34,18 @@ export function plural(count, word) {
 
 let speakTimer;
 let toSpeak = [];
+let isSameTurn = false;
 
 /**
- * Let a screen reader read a text. It also reads the same text again. Texts that come in the same
- * moment are read one after the other.
+ * Let a screen reader read a text. It also reads the same text again. Texts that are asked for in
+ * the same turn are read one after the other; a newer turn replaces one that has not been read yet.
  */
 export function speak(text) {
+  if (!isSameTurn) {
+    toSpeak = [];
+    isSameTurn = true;
+    queueMicrotask(() => { isSameTurn = false; });
+  }
   toSpeak.push(text);
   clearTimeout(speakTimer);
   // A moment later. The element may have just moved into the dialog or out of it, and then a

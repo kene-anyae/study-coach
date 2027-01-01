@@ -551,6 +551,7 @@ A draft is thrown away if one of these is not true. All texts first go through `
 | The question has 1 to 500 characters, every other text 1 to 300 | Both |
 | The right answer does not stand in the question as whole words. Case and punctuation do not matter | Both |
 | There are exactly 3 wrong answers, and all 4 options are different. Case, spaces and a full stop at the end do not matter, but other signs do: `m * a` and `m / a` are different | Choice |
+| If some options end with a single full stop and others do not, the full stop is removed from those that have one (`...` and an option that is only `.` stay) | Choice |
 | The second request finds exactly one right option, and it is ours | Choice |
 
 A typed question gets no second request. The student can change a grade, so a bad typed question does less harm.
@@ -750,7 +751,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | An answer or a grade | "Next question", so Enter goes on |
 | The last question | The main button of the result |
 | Waiting for a question or a grade | The page itself |
-| A question or a grade that comes while the focus is on the navigation, the header or a dialog | Stays there |
+| A question or a grade that comes by itself while the focus is on the navigation, the header or a dialog | Stays there |
 | A change of the screen with the navigation | Stays on the navigation |
 | Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
 | Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
@@ -764,7 +765,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 
 ## Tests
 
-No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about two minutes. More than half of it are the tests in the browser.
+No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about two to three minutes. More than half of it are the tests in the browser.
 
 | What | How |
 |---|---|

@@ -65,7 +65,7 @@ A download page or a release (the owner decides that), other systems than Window
 - The window's page is plain HTML, CSS and JavaScript without a build step.
 - The local server only answers this window: only on this computer, and not to other web pages that are open in a browser.
 - A first-year student should be able to read the code.
-- Automatic tests need no Ollama, no model and no internet. All of the window's tests together take about a minute.
+- Automatic tests need no Ollama, no model and no internet. All of the window's tests together take about two to three minutes.
 - Notes, answers and questions are private. They are never written to a log and never leave the computer.
 
 ## Assumptions
