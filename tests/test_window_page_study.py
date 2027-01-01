@@ -1189,10 +1189,21 @@ def assert_arabic_is_written_from_right_to_left(page, place):
     assert [html for direction, html in directions if direction != "rtl"] == [], place
 
 
+def right_edge(element):
+    box = element.bounding_box()
+    return round(box["x"] + box["width"])
+
+
 def test_arabic_text_has_its_full_stop_on_the_left(open_page, server, model):
     page = open_page()
     for stage in each_stage(page, server, model, ARABIC):
         assert_arabic_is_written_from_right_to_left(page, stage)
+        if stage == "notes":  # the bullets are on the right, and they need room there
+            points, point = page.locator(".points"), page.locator(".points li").first
+            assert right_edge(points) - right_edge(point) >= 20
+        if stage == "wrong choice":  # the option stays on its side when "(your answer)" is added
+            picked = page.locator(".option.wrong")
+            assert right_edge(picked.locator("b")) == right_edge(picked.locator("small"))
         if stage == "typed":
             field(page).fill(ARABIC)
             assert field(page).evaluate("field => getComputedStyle(field).direction") == "rtl"

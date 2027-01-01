@@ -668,7 +668,10 @@ textarea:focus {
 .points {
   display: grid;
   gap: 10px;
-  padding-inline-start: 22px;
+  padding: 0;
+}
+.points li { /* room for the bullet, in an Arabic text on the right */
+  margin-inline-start: 22px;
 }
 .score {
   display: grid;

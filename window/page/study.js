@@ -146,7 +146,8 @@ function choiceHtml(question, run) {
 }
 
 function optionHtml(question, number) {
-  const text = `<b dir="auto">${esc(question.options[number])}</b>`;
+  const option = esc(question.options[number]);
+  const text = `<b dir="auto">${option}</b>`;
   const letter = `<span class="letter">${"ABCD"[number]}</span>`;
   if (question.state === "open") {
     return `
@@ -160,10 +161,11 @@ function optionHtml(question, number) {
       </div>`;
   }
   if (number === question.picked) {
+    const reason = `<small dir="auto">${esc(question.reason)}</small>`;
     return `
       <div class="option wrong">
         <span class="letter" role="img" aria-label="Wrong">✕</span>
-        <span>${text} (your answer)<small dir="auto">${esc(question.reason)}</small></span>
+        <span dir="auto"><b>${option}</b> (your answer)${reason}</span>
       </div>`;
   }
   return `<div class="option">${letter}${text}</div>`;

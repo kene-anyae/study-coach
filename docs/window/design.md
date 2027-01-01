@@ -686,7 +686,7 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | First start | The second point says "Read the part once, then answer one question at a time." |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
 | Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. The buttons of a result do the same below the missed questions. With two columns, "Add notes" does it too. With one column it stands below the topics |
-| Other languages | Every text from the notes, the model or the student has `dir="auto"`, and a name inside one of our sentences is in a `bdi`. So an Arabic text begins at the right, and its full stop is on the left |
+| Other languages | Every text from the notes, the model or the student has `dir="auto"`, and a name inside one of our sentences is in a `bdi`. So an Arabic text begins at the right, its bullets are there too, and its full stop is on the left |
 | Adding notes | "Close" stands next to "Add this topic", as in the two questions below. The buttons of every dialog are at its end and stay in view, also "Done" in the settings |
 | Sample notes | The button loads `notes/sample.md` and saves it like any other notes |
 | Gone | The note about the mockup, "Jump to a screen", the fonts from Google |
