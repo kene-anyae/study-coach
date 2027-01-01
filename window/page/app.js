@@ -1,11 +1,13 @@
 // The start of the page: what each button does, the keys, and the events of the window.
 
-import { clearError, closeDialog, esc, showError, showToast } from "./basics.js";
+import {
+  clearError, closeDialog, esc, showError, showToast, watchDialog,
+} from "./basics.js";
 import { when } from "./home.js";
 import {
   addSample, askToDelete, deleteTopic, openNotes, replaceNotes, saveNotes,
 } from "./notes.js";
-import { showScreen, state, updateHome } from "./screens.js";
+import { showInMain, showScreen, state, updateHome } from "./screens.js";
 import { openSettings } from "./settings.js";
 import { applyTheme } from "./theme.js";
 
@@ -14,7 +16,7 @@ const main = document.querySelector("main");
 /* ---------- Buttons ---------- */
 
 // What a button does, by its data-do. The function gets all data- attributes of the button: with
-// data-id="3", `id` is "3".
+// data-id="3", `id` is "3". If it sends a request, it also needs isStillShown() from watchDialog().
 const ACTIONS = {
   "show-screen": ({ screen }) => showScreen(screen),
   "choose-topic": chooseTopic,
@@ -52,18 +54,24 @@ function openPart({ id }) {
 }
 
 document.addEventListener("click", async (event) => {
+  // The second click of a double click does nothing. It can hit something that the first one has
+  // just brought up, such as "Delete this topic", and nobody has read the question yet.
+  if (event.detail > 1) {
+    event.preventDefault(); // also nothing of what the browser does, such as choosing a file
+    return;
+  }
   const button = event.target.closest("[data-do]");
-  if (!button) return;
+  if (!button || button.ariaDisabled === "true") return;
   clearError();
-  button.disabled = true; // a second click does nothing while the request runs
+  const isStillShown = watchDialog();
+  // Off while the request runs. With `disabled` instead, the button would lose the focus.
+  button.ariaDisabled = "true";
   try {
-    await ACTIONS[button.dataset.do](button.dataset);
+    await ACTIONS[button.dataset.do](button.dataset, isStillShown);
   } catch (error) {
-    showError(error);
+    showError(error, isStillShown());
   } finally {
-    button.disabled = false;
-    // A button that is off loses the focus. After an error it gets it back.
-    if (document.activeElement === document.body) button.focus();
+    button.ariaDisabled = null;
   }
 });
 
@@ -95,10 +103,10 @@ async function start() {
   try {
     await updateHome("api/home");
   } catch (error) {
-    main.innerHTML = `
+    showInMain(`
       <h1>Your topics cannot be shown</h1>
       <p class="below-title">${esc(error.message)}</p>
-      <button id="main-button" class="button" data-do="start">Try again</button>`;
+      <button id="main-button" class="button" data-do="start">Try again</button>`);
   }
 }
 

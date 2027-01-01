@@ -129,9 +129,11 @@ function mainButton(topic) {
   const part = topic.parts.find((one) => one.id === topic.next_part);
   if (part) {
     return `
-      <button id="main-button" class="button" data-do="open-part" data-id="${part.id}">
-        <span>${nextStep(part)} ${nameHtml(part.name)}</span>
-      </button>`;
+      <div class="next-step">
+        <button id="main-button" class="button" data-do="open-part" data-id="${part.id}">
+          <span>${nextStep(part)} ${nameHtml(part.name)}</span>
+        </button>
+      </div>`;
   }
   const days = topic.parts.map((one) => one.comes_back_in).filter((day) => day !== null);
   const first = days.length ? ` The first one comes back ${when(Math.min(...days))}.` : "";

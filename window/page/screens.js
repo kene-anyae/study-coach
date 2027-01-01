@@ -1,5 +1,6 @@
 // What is on the screen now, and the last Home that came from the program.
 
+import { focusOn } from "./basics.js";
 import { progressScreen, topicsScreen } from "./home.js";
 import { sendInOrder } from "./requests.js";
 
@@ -27,7 +28,7 @@ const NO_QUESTION = `
   </div>`;
 
 /** The topic on the large card: the one that was clicked on, was used last, or is the first. */
-export function chosenTopic() {
+function chosenTopic() {
   const { topics, current_part: currentPart } = state.home;
   return topics.find((topic) => topic.id === state.topicId)
     ?? topics.find((topic) => topic.parts.some((part) => part.id === currentPart))
@@ -48,19 +49,22 @@ export function showScreen(screen) {
   }
   draw();
   main.scrollTop = 0;
+  main.scrollIntoView(); // in a very low window, the whole page scrolls and not only `main`
+}
+
+function draw() {
+  if (state.home !== null) showInMain(SCREENS[state.screen]());
 }
 
 let drawn = "";
 
-/** Show the screen as it is now. The focus stays on the same button. */
-export function draw() {
-  if (state.home === null) return;
-  const html = SCREENS[state.screen]();
+/** Replace what is on the screen. The focus stays on the same button. */
+export function showInMain(html) {
   // Without a change nothing is replaced. Otherwise a click would be lost if the screen was drawn
   // between pressing the mouse button and letting it go.
   if (html === drawn) return;
   drawn = html;
   const focusedId = document.activeElement.id;
   main.innerHTML = html;
-  if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
+  if (focusedId) focusOn(focusedId);
 }

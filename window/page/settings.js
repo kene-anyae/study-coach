@@ -1,8 +1,15 @@
-// The dialog for the settings. Each click is saved at once.
+// The settings and their dialog. Each click is saved at once.
 
 import { clearError, openDialog, showError } from "./basics.js";
 import { state, updateHome } from "./screens.js";
 import { THEMES, applyTheme, drawTile } from "./theme.js";
+
+let unsaved = null; // the newest choice, until the program has answered
+
+/** The settings that count now. They are in use before they are saved. */
+export function newestSettings() {
+  return unsaved ?? state.home.settings;
+}
 
 export function openSettings() {
   if (state.home === null) return; // the settings have not arrived yet
@@ -41,7 +48,7 @@ export function openSettings() {
       ${choice("checkbox", "reviews", "", "Bring mastered parts back",
         "After 3 days, then 7, then 21")}
     </fieldset>`);
-  showSavedSettings();
+  showSettings();
   for (const input of allInputs()) input.addEventListener("change", save);
   for (const canvas of document.querySelectorAll(".tile canvas")) {
     drawTile(canvas, canvas.dataset.theme);
@@ -57,16 +64,17 @@ function choice(type, name, value, title, text = "") {
     </label>`;
 }
 
+/** Return the inputs of the settings. There are none if the dialog is closed or shows notes. */
 function allInputs() {
-  return document.querySelectorAll("dialog input");
+  return document.querySelectorAll("dialog[open] fieldset input");
 }
 
-/** Show what is saved: in the dialog, and as the theme of the page. */
-function showSavedSettings() {
-  const { settings } = state.home;
+/** Show the settings in the dialog, and the theme on the page. */
+function showSettings() {
+  const settings = newestSettings();
   for (const input of allInputs()) {
-    const saved = settings[input.name];
-    input.checked = input.type === "checkbox" ? saved : input.value === String(saved);
+    const value = settings[input.name];
+    input.checked = input.type === "checkbox" ? value : input.value === String(value);
   }
   showTheme(settings.theme);
 }
@@ -85,11 +93,8 @@ function isOn(name) {
   return document.querySelector(`dialog input[name=${name}]`).checked;
 }
 
-let lastSave = 0;
-
 async function save() {
   clearError();
-  const number = ++lastSave;
   const settings = {
     kind: chosen("kind"),
     size: Number(chosen("size")),
@@ -97,12 +102,15 @@ async function save() {
     reviews: isOn("reviews"),
     theme: chosen("theme"),
   };
+  unsaved = settings;
   showTheme(settings.theme);
   try {
     await updateHome("api/settings", settings);
+    if (unsaved === settings) unsaved = null;
   } catch (error) {
-    if (number !== lastSave) return; // a newer click is on its way, with all five settings again
-    showSavedSettings();
-    showError(error);
+    if (unsaved !== settings) return; // a newer click is on its way, with all five settings again
+    unsaved = null;
+    showSettings(); // what is saved
+    showError(error, allInputs().length > 0);
   }
 }

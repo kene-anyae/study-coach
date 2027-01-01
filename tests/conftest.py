@@ -60,10 +60,12 @@ def open_page(browser, server, tmp_path, expected_errors):
         else:
             problems.append(message.text)
 
-    def open_page(theme=None, width=1100, height=800):
+    def open_page(theme=None, width=1100, height=800, real_time=False):
         if theme is not None:
             set_theme(server.data, theme)
         page = context.new_page()
+        if not real_time:
+            page.clock.install()  # so a test can skip a pause, see type_notes()
         page.set_viewport_size({"width": width, "height": height})
         page.on("console", read_console)
         page.on("pageerror", lambda error: problems.append(str(error)))
