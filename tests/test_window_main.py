@@ -295,7 +295,9 @@ def test_nothing_is_left_if_the_program_is_killed(tmp_path):
         process = wintypes.DWORD()
         user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(process))
         os.kill(process.value, 9)
-        assert_all_end_within_2_seconds(program)
+        # The helpers of WebView2 notice this by themselves, and how fast is not up to us. Usually it
+        # takes 0.3 seconds, but on GitHub it took 2.7 once in 200 times.
+        wait_until(lambda: not program.processes(), 20)
 
 
 @needs_desktop
