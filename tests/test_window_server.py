@@ -375,6 +375,7 @@ def test_the_largest_file(server):
 def test_check_save_and_replace_notes(server):
     found = {
         "topic": "Biology",
+        "has_title": True,
         "has_intro": False,
         "parts": [{"name": "Cells", "facts": 3}],
         "replaces": None,
@@ -403,7 +404,7 @@ def test_check_save_and_replace_notes(server):
 
 @pytest.mark.parametrize("path, more", [("check", {}), ("save", {"replace": True})])
 def test_notes_that_cannot_be_used(server, path, more):
-    message = "There is no ## heading. Each category starts with one, like: ## Cells"
+    message = "There is no part yet. Each part starts with a line like this: ## Cells"
     fields = {"text": "# Biology", "source": None} | more
     error = {"code": "notes_invalid", "message": message}
     assert post(server, f"api/notes/{path}", fields) == (400, {"error": error})

@@ -123,6 +123,7 @@ Errors: `notes_invalid` if it is not UTF-8 or UTF-16 text, or has more than 1,00
 ```json
 {
   "topic": "Photosynthesis",
+  "has_title": true,
   "has_intro": false,
   "parts": [{"name": "Light reactions", "facts": 11}, {"name": "Plants", "facts": 4}],
   "replaces": {
@@ -136,13 +137,16 @@ Errors: `notes_invalid` if it is not UTF-8 or UTF-16 text, or has more than 1,00
 
 | Field | Meaning |
 |---|---|
+| `has_title` | There is a line with `#`. Without one, the page says why the topic has this name |
 | `has_intro` | There is text before the first `##`. It is not used for questions |
 | `replaces` | null if the topic is new |
 | `removed` | Parts that are gone from the new notes. Saving deletes them with their progress |
 | `restarts` | Parts with an open run whose text has changed. Saving starts them again |
 
-Errors: `notes_invalid`. Its message is the one of `coach/notes.py`, such as `There is no ## heading. Each category starts with one, like: ## Cells`, or one of these two:
+Errors: `notes_invalid`. Its message is the one of `coach/notes.py`, such as `Line 2: there is no text under "Cells". Write some notes there, or remove the heading.`, or one of these:
 
+- `There is no part yet. Each part starts with a line like this: ## Cells`
+- `Line 2: a space is missing after ##. Write it like this: ## Cells`, with the student's own line. Also if other parts are written well, because this one would be lost without a word.
 - `The notes are too large. Use at most 1,000,000 bytes.`
 - `"Pictures" has nothing that can be asked about. Write some facts there as sentences, or remove the heading.`
 

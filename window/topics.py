@@ -3,13 +3,22 @@
 Every function returns an object of api.md as a dictionary, or raises RequestError.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import PurePath
 from sqlite3 import Connection, Row
 
 from coach.errors import NotesError
-from coach.notes import MAX_FILE_BYTES, clean_text, decode, parse_notes
+from coach.notes import (
+    MAX_FILE_BYTES,
+    MAX_NAME_LENGTH,
+    clean_text,
+    count_property_lines,
+    decode,
+    find_headings,
+    parse_notes,
+)
 from window.data import MESSAGES, Data, RequestError
 from window.facts import find_facts
 from window.rules import corrected_due
@@ -31,6 +40,9 @@ THEMES = {
 PASTED_SOURCE = "Pasted notes"
 PASTED_TOPIC = "My notes"
 
+# The start of a line for a part without the space that has to follow, such as "##Cells".
+PART_WITHOUT_SPACE = re.compile(r"^( {0,3}##)(?=[^# \t])")
+
 
 @dataclass(frozen=True)
 class NewPart:
@@ -48,6 +60,7 @@ class NewNotes:
     topic: str
     source: str
     text: str
+    has_title: bool  # there is a # line
     has_intro: bool
     parts: list[NewPart]
 
@@ -204,6 +217,7 @@ def check_notes(data: Data, text: str, source: str | None) -> dict:
             }
     return {
         "topic": notes.topic,
+        "has_title": notes.has_title,
         "has_intro": notes.has_intro,
         "parts": [{"name": part.name, "facts": len(part.facts)} for part in notes.parts],
         "replaces": replaces,
@@ -219,6 +233,7 @@ def read_notes(text: str, source: str | None) -> NewNotes:
 
     topic_without_heading = PASTED_TOPIC if source is None else PurePath(source).stem
     try:
+        has_title = check_lines(text)
         notes = parse_notes(text, topic_without_heading)
     except NotesError as error:
         raise notes_error(str(error)) from error
@@ -235,9 +250,31 @@ def read_notes(text: str, source: str | None) -> NewNotes:
         topic=notes.topic,
         source=PASTED_SOURCE if source is None else clean_text(source),
         text=content.decode(),
+        has_title=has_title,
         has_intro=notes.has_intro,
         parts=parts,
     )
+
+
+def check_lines(text: str) -> bool:
+    """Return whether there is a # line. Raise NotesError if a part is missing or has no space.
+
+    parse_notes() would say "category" for the first, which is the word of the terminal version, and
+    nothing about the second.
+    """
+    lines = clean_text(text.replace("\r\n", "\n").replace("\r", "\n")).split("\n")
+    start = count_property_lines(lines)
+    with_spaces = lines[:start] + [PART_WITHOUT_SPACE.sub(r"\1 ", line) for line in lines[start:]]
+    headings = find_headings(with_spaces)  # without those in a code block
+    for heading in headings:
+        if with_spaces[heading.line_number - 1] != lines[heading.line_number - 1]:
+            raise NotesError(
+                f"Line {heading.line_number}: a space is missing after ##. "
+                f"Write it like this: ## {heading.name[:MAX_NAME_LENGTH]}"
+            )
+    if not any(heading.level == 2 for heading in headings):
+        raise NotesError("There is no part yet. Each part starts with a line like this: ## Cells")
+    return any(heading.level == 1 for heading in headings)
 
 
 def notes_error(message: str) -> RequestError:

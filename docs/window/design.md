@@ -248,6 +248,8 @@ Checked before the window opens: open the file, `PRAGMA quick_check(1)`, then `P
 
 `parse_notes()` from `coach/notes.py` finds the topic and the parts, by the same rules and with the same errors as in the terminal version. For pasted notes without a `#` line, the topic is `My notes`. For a file it is the file's name.
 
+Two messages are the window's own, because those of the terminal version say "category" or do not help: one if there is no part, and one if the space after `##` is missing. They are in [api.md](api.md#post-apinotescheck). The other messages of `coach/notes.py` have no such word and stay.
+
 A file is read by the program and not by the page, because `decode()` in `coach/notes.py` also reads UTF-16 and refuses other files with a clear message. The page then puts the text into the same field as pasted notes.
 
 ### What counts as a fact
@@ -627,9 +629,9 @@ What it does and says stays the same, and its tests stay as they are.
 | `coach/model.py` | `_ask` becomes `ask` and gets `tries=MAX_TRIES`. The window uses `tries=1`, because it counts its own tries |
 | `coach/model.py` | `CoachModel` gets `max_tokens=400`. The window passes 700 |
 
-Used without a change: `parse_notes`, `decode`, `clean_text`, `MAX_FILE_BYTES`, `find_fence`, `ends_code_block` and `LIST_MARKER` from `coach/notes.py`, and `tidy`, `check_ollama`, `OLLAMA_URL`, `GRADE_RULES`, `Grade`, `read_grade` from `coach/model.py`. `coach/__init__.py` switches tracing and proxies off for the window too, because it runs at the first import from `coach`.
+Used without a change: `parse_notes`, `find_headings`, `count_property_lines`, `decode`, `clean_text`, `MAX_FILE_BYTES`, `MAX_NAME_LENGTH`, `find_fence`, `ends_code_block` and `LIST_MARKER` from `coach/notes.py`, and `tidy`, `check_ollama`, `OLLAMA_URL`, `GRADE_RULES`, `Grade`, `read_grade` from `coach/model.py`. `coach/__init__.py` switches tracing and proxies off for the window too, because it runs at the first import from `coach`.
 
-One message of `coach/notes.py` says "category", where the window says "part": `There is no ## heading. Each category starts with one, like: ## Cells`. It can be understood, so it stays.
+One message of `coach/notes.py` says "category", where the window says "part": `There is no ## heading. Each category starts with one, like: ## Cells`. The window looks for this case itself and never shows it, see [Notes and facts](#notes-and-facts).
 
 ## Security and privacy
 
@@ -700,7 +702,7 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Replace | Replace the notes for "Photosynthesis"? | Parts with the same name keep their progress. *If parts are gone:* These parts are not in the new notes. They are removed together with their progress: Calvin cycle. *If a run starts again:* An open round starts again, because its notes have changed: Light reactions. | Replace the notes, Cancel |
 | Delete | Delete "Photosynthesis"? | Its notes, questions and progress are removed from this computer. Your own file is not touched. | Delete this topic, Keep it |
 
-**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` Notes that were not saved are still in the field when the dialog is opened again. "Add this topic" works only while the dialog shows what was found in exactly the text that is in the field. If the check itself fails, for example because the disk is full, the button works too.
+**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` If there is no line with `#`: `The topic is called "My notes", because no line starts with # and a space.` Notes that were not saved are still in the field when the dialog is opened again. "Add this topic" works only while the dialog shows what was found in exactly the text that is in the field. If the check itself fails, for example because the disk is full, the button works too.
 
 **The order of requests.** Everything that changes or returns what is saved is sent one after the other. So the last click is the one that is saved, and an older reply never replaces a newer one. `notes/read` and `notes/check` can take longer and change nothing. They are sent at once, and only the reply to the newest one is shown.
 

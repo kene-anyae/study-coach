@@ -205,7 +205,7 @@ def test_the_same_file_can_be_chosen_again_after_a_correction(open_page):
 def test_notes_that_cannot_be_used_say_why_and_stay(open_page, server, expected_errors):
     page = open_page()
     write_notes(page, "# Only a topic")
-    message = "There is no ## heading. Each category starts with one, like: ## Cells"
+    message = "There is no part yet. Each part starts with a line like this: ## Cells"
     expect(page.locator("#found")).to_have_text(message)
     expect(spoken(page)).to_have_text(message)
     expect(button(page, "Add this topic")).to_be_disabled()
@@ -230,6 +230,34 @@ def test_notes_that_cannot_be_used_say_why_and_stay(open_page, server, expected_
     expect(button(page, "Add this topic")).to_be_disabled()
     assert read(server.data, "SELECT * FROM topics") == []
     expected_errors += ["400", "400"]
+
+
+def test_a_part_without_a_space_is_shown_as_it_should_be(open_page, expected_errors):
+    page = open_page()
+    write_notes(page, "#Volcanoes\n##First <b>part</b>\nMagma is molten rock.")
+    message = "Line 2: a space is missing after ##. Write it like this: ## First <b>part</b>"
+    expect(page.locator("#found")).to_have_text(message)
+    expect(spoken(page)).to_have_text(message)
+    expect(button(page, "Add this topic")).to_be_disabled()
+    expected_errors.append("400")
+
+
+def test_without_a_title_the_box_says_why_the_topic_has_this_name(open_page):
+    def reason(name):
+        return f'The topic is called "{name}", because no line starts with # and a space.'
+
+    page = open_page()
+    facts = "".join(f"- This is fact number {number}.\n" for number in range(10))
+    write_notes(page, f"#Volcanoes\n\n## Lava\n{facts}")  # not a title without the space
+    expect(page.locator("#found h3")).to_have_text("My notes")
+    expect(page.locator("#found p").first).to_have_text(reason("My notes"))
+    type_notes(page, f"# My notes\n## Lava\n{facts}")  # the same name, and here it is a title
+    expect(page.locator("#found li")).to_have_count(1)
+    expect(page.locator("#found p")).to_have_count(0)
+    choose_file(page, f"{NASTY}.md", f"## Lava\n{facts}".encode())
+    expect(page.locator("#found p")).to_have_text([reason(NASTY)])
+
+
 
 
 def test_the_largest_notes_that_are_allowed(open_page, expected_errors):
