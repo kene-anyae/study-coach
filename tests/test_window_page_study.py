@@ -656,6 +656,22 @@ def shows_its_focus(page):
     )
 
 
+def test_an_answer_that_was_learned_by_heart_is_right_at_once(open_page, server):
+    [cells] = add_parts(server, kind="typed")
+    go_to(server, cells, position=0)
+    page = open_page()
+    heard = listen(page)
+    button(page, "Continue with Cells").click()
+    expect(field(page)).to_be_focused()
+    heard()
+    page.keyboard.type("cells fact number 1.")
+    page.keyboard.press("Enter")  # the worker stands still, so nobody else gives a grade
+    expect(page.locator(".verdict")).to_have_text("Correct From your notes Cells fact number 1",
+                                                  use_inner_text=True)
+    expect(button(page, "Next question")).to_be_focused()
+    assert heard() == ["Correct."]
+
+
 def test_only_what_can_be_clicked_or_typed_into_shows_its_focus(open_page, server):
     """The program puts the focus on the question and on the page. There, a frame only irritates."""
     [cells] = add_parts(server, kind="mix", size=5, Cells=2)
@@ -1271,7 +1287,7 @@ def each_stage(page, server, model, text):
     next_question(data, MODEL, DAY, *choice)
     show()
     yield "typed"
-    answer_question(data, MODEL, *typed, text=text)
+    answer_question(data, MODEL, *typed, text=f"{text} 1")  # the fact itself would be right
     show()
     yield "waiting for a grade"
     save_grade(data, *typed, False, text)

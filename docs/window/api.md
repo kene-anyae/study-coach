@@ -336,7 +336,7 @@ Errors: `not_found`.
 {"part_id": 2, "type": "round"}
 ```
 
-Starts the run, makes this the part that was opened last, and moves the questions that were written ahead into it. The reply is Study with `question`. `waiting` is `question` if none was ready.
+Starts the run, makes this the part that was opened last, and moves the questions that were written ahead into it. The reply is Study with `question`. `waiting` is `question` if none was ready. Which facts it asks about, and in which order, is in [design.md](design.md#which-fact-is-next). Two rounds about the same part have the same order only by chance.
 
 Errors: `not_found`, and `not_now` if the part is mastered and `type` is not `review`, or if `type` is `review` and the part does not come back today.
 
@@ -356,7 +356,7 @@ One of these three:
 {"question_id": 32, "dont_know": true}
 ```
 
-The answer is saved before the reply. A choice and "I don't know" are graded at once. A typed answer gets `grading`, and the page asks with `GET api/study` until it is `graded`.
+The answer is saved before the reply. A choice and "I don't know" are graded at once. So is a typed answer of 3 words or more that is exactly the right answer or the sentence from the notes: it is right, and `feedback` is null. A capital letter at the start, a full stop and the signs for bold text may differ. Every other typed answer gets `grading`, and the page asks with `GET api/study` until it is `graded`. It is right if it says what the question asks for, in any words. It does not need the other details of the notes, see [design.md](design.md#grading).
 
 Control characters are removed from the text, and spaces at both ends. Then it must have 1 to 2,000 characters, as in the terminal version.
 

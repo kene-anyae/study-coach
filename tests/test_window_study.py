@@ -229,6 +229,27 @@ def test_a_typed_answer_waits_for_its_grade(data):
     assert (study["run"]["waiting"], study["run"]["marks"][0]) == (None, "right")
 
 
+def test_an_answer_that_was_learned_by_heart_needs_no_model(data):
+    typed = OPEN_QUESTION | {"kind": "typed", "options": None}
+    write_about_rubp(data, "typed")
+    text = "rubp has  five carbon atoms"
+    study = answer_question(data, MODEL, 1, text=text)
+    assert question_of(study) == typed | GRADED | {
+        "written": text, "correct": True, "right_option": None
+    }
+    assert study["run"]["waiting"] is None
+    assert find_answer_to_grade(data) is None
+
+
+def test_an_answer_with_other_signs_goes_to_the_model(data):
+    [part_id] = add_notes(data, Cells=5)
+    change_settings(data, kind="typed", size=5)
+    start_run(data, MODEL, DAY, part_id, "round")
+    save_question(data, 1, "typed", "How do you get C from F?", "C = (F - 32) * 5/9")
+    study = answer_question(data, MODEL, 1, text="C = F - 32 * 5/9")
+    assert study["run"]["waiting"] == "grade"
+
+
 def test_dont_know_for_a_typed_question_needs_no_model(data):
     typed = OPEN_QUESTION | {"kind": "typed", "options": None}
     write_about_rubp(data, "typed")
@@ -291,8 +312,8 @@ def test_each_place_takes_the_oldest_question_of_its_kind(data):
     [part_id] = add_notes(data, Cells=9)
     open_part(data, MODEL, part_id)
     assert write_all(data) == [f"Cells fact number {n}" for n in (1, 2, 3, 4)]
-    change_settings(data, kind="typed")
-    assert write_all(data) == [f"Cells fact number {n}" for n in (5, 6, 7, 8)]
+    for fact_id in (5, 6, 7, 8):
+        save_question(data, fact_id, "typed", f"What is number {fact_id}?", "five")
 
     change_settings(data, kind="mix", size=5)
     study = start_run(data, MODEL, DAY, part_id, "round")
@@ -619,7 +640,9 @@ def test_a_round_that_was_not_enough(data):
     # The next round starts from zero, with the facts that were not asked yet.
     study = start(data, part_id)
     assert study["run"]["marks"] == [None] * 10
-    assert facts_in_run(data)[:2] == ["Cells fact number 11", "Cells fact number 1"]
+    facts = facts_in_run(data)
+    assert facts[0] == "Cells fact number 11"
+    assert len(set(facts)) == 10  # then 9 of the others, each once
     assert read(data, "SELECT last_right, last_total FROM parts") == [(8, 10)]
 
 
@@ -730,7 +753,9 @@ def test_a_review_in_a_part_with_2_facts_asks_about_each_one_twice(data):
     write_all(data)
     study = start(data, part_id, "review", DAY + timedelta(days=3))
     assert study["run"]["size"] == 4
-    assert facts_in_run(data) == ["Cells fact number 1", "Cells fact number 2"] * 2
+    facts = facts_in_run(data)
+    assert sorted(facts[:2]) == ["Cells fact number 1", "Cells fact number 2"]
+    assert facts[2:] == facts[:2]  # so no fact comes twice in a row
 
 
 def test_a_setting_that_changes_in_the_middle_is_for_the_next_run(data):
@@ -912,7 +937,96 @@ def test_options_are_saved_as_in_the_design(data):
     assert json.loads(options) == OPTIONS
 
 
-def test_the_oldest_facts_come_back_with_their_last_5_questions(data):
+def test_two_rounds_ask_about_every_fact_once_in_another_order(data):
+    """By chance, 8 facts have the same order in 1 of 40,320 rounds."""
+    [part_id] = add_notes(data, Cells=8)
+    rounds = []
+    for _ in range(2):
+        finish_run(data, part_id, "round", right=0)
+        rounds.append(facts_in_run(data))
+    all_facts = [f"Cells fact number {n}" for n in range(1, 9)]
+    assert rounds[0] == all_facts  # new facts, in the order of the notes
+    assert sorted(rounds[1]) == all_facts
+    assert rounds[1] != all_facts
+
+
+def test_facts_with_a_question_of_another_kind_are_not_forgotten(data):
+    """The next 4 questions are written ahead. Here they are choices, which nobody wants then."""
+    [part_id] = add_notes(data, Cells=14)
+    change_settings(data, kind="choice")
+    finish_run(data, part_id, "round", right=0)
+    write_all(data)
+    first = facts_in_run(data)
+    change_settings(data, kind="typed")
+    assert write_all(data) == [f"Cells fact number {n}" for n in (11, 12, 13, 14)]
+    finish_run(data, part_id, "round", right=0)
+    assert len(set(first + facts_in_run(data))) == 14
+
+
+def test_a_round_does_not_repeat_the_facts_of_the_practice(data):
+    """With the settings of the start, a practice needs 2 of the 4 choices that are ready.
+
+    The other 2 wait for the round. Their facts must not come up in the practice as well.
+    """
+    [part_id] = add_notes(data, Cells=14)
+    open_part(data, MODEL, part_id)
+    write_all(data)
+    finish_run(data, part_id, "practice", right=0)
+    write_all(data)
+    asked = read(data, "SELECT DISTINCT fact_id FROM questions WHERE round_id IS NOT NULL")
+    assert len(asked) == 14
+
+
+def test_a_review_does_not_repeat_the_facts_of_the_one_before(data):
+    [part_id] = add_notes(data, Cells=20)
+    open_part(data, MODEL, part_id)
+    write_all(data)
+    finish_run(data, part_id, "round", right=10)
+    day, reviews = DAY, []
+    for _ in range(6):
+        write_all(data)
+        day += timedelta(days=21)
+        finish_run(data, part_id, "review", right=4, today=day)
+        reviews.append(set(facts_in_run(data)))
+    assert [len(review) for review in reviews] == [4] * 6
+    assert all(not one & next_one for one, next_one in zip(reviews, reviews[1:]))
+
+
+@pytest.mark.parametrize("choices_ahead", [1, 2, 3])
+def test_never_the_same_fact_twice_in_a_row(data, choices_ahead):
+    """Typed questions are ready, and then the student wants both kinds.
+
+    With 1 choice, the second place is empty and the third is not.
+    """
+    [part_id] = add_notes(data, Cells=3)
+    change_settings(data, kind="typed")
+    open_part(data, MODEL, part_id)
+    write_all(data)
+    change_settings(data, kind="mix")
+    for _ in range(choices_ahead):
+        write_question(data)
+    start(data, part_id, "practice")
+    facts = facts_in_run(data)
+    assert len(facts) == 4 and len(set(facts)) == 3
+    assert all(fact != next_fact for fact, next_fact in zip(facts, facts[1:]))
+
+
+def test_the_facts_that_were_not_asked_for_the_longest_time_come_first(data):
+    [part_id] = add_notes(data, Cells=12)
+    change_settings(data, size=5)
+    rounds = []
+    for _ in range(4):
+        finish_run(data, part_id, "round", right=0)
+        rounds.append([int(fact.split()[-1]) for fact in facts_in_run(data)])
+    assert rounds[:2] == [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]
+    assert rounds[2][:2] == [11, 12]
+    from_the_first = set(rounds[2][2:])
+    assert len(from_the_first) == 3 and from_the_first < {1, 2, 3, 4, 5}
+    assert set(rounds[3][:2]) == {1, 2, 3, 4, 5} - from_the_first
+    assert len(set(rounds[3])) == 5 and set(rounds[3][2:]) < {6, 7, 8, 9, 10}
+
+
+def test_the_oldest_facts_come_back_with_all_their_questions(data):
     [part_id] = add_notes(data, Cells=2)
     open_part(data, MODEL, part_id)
     for number in range(1, 8):
@@ -920,7 +1034,18 @@ def test_the_oldest_facts_come_back_with_their_last_5_questions(data):
             save_question(data, fact_id, "typed", f"Question {number} about {fact_id}?", "five")
     job = find_question_to_write(data)
     assert (job["fact_id"], job["kind"]) == (1, "choice")
-    assert job["asked"] == [f"Question {number} about 1?" for number in (3, 4, 5, 6, 7)]
+    assert job["asked"] == [f"Question {number} about 1?" for number in range(1, 8)]
+
+
+def test_the_questions_of_a_practice_and_those_written_ahead_are_earlier_questions(data):
+    [part_id] = add_notes(data, Cells=1)
+    finish_run(data, part_id, "practice", right=4)
+    write_all(data)
+    rows = read(data, "SELECT type, count(*) FROM questions LEFT JOIN rounds "
+                      "ON rounds.id = round_id GROUP BY type ORDER BY type")
+    assert rows == [(None, 1), ("practice", 4), ("round", 1)]
+    change_settings(data, kind="typed")
+    assert len(find_question_to_write(data)["asked"]) == 6
 
 
 def test_a_failed_fact_is_not_used_until_try_again(data):

@@ -29,6 +29,9 @@ SENTENCE_END = re.compile(
 # The signs around a word that make it bold or italic in the notes, such as "**" or "_".
 BOLD = re.compile(r"""(?<!\w)[*_]+(?=["'(\w])|(?<=[\w.,;:!?"')])[*_]+(?!\w)""")
 
+# "**bold**" and "*italic*", but not "2*3*4" and not "*args".
+STARS = re.compile(r"(?<!\w)(\*{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)")
+
 # The words of a text, and the signs that change what it says: "+", "*", "!=", and a "-" before a
 # word. The signs that are left out are punctuation.
 WORDS_AND_SIGNS = re.compile(
@@ -192,8 +195,33 @@ def can_be_asked(fact: str) -> bool:
     return is_statement and len(fact.split()) >= MIN_WORDS and len(fact) <= MAX_FACT_LENGTH
 
 
+def is_same_sentence(answer: str, text: str) -> bool:
+    """Say whether a student has written this sentence. Only then it is right without the model.
+
+    Spaces and the full stop do not matter, and nobody has to type the signs for bold text and code.
+    Small letters are always fine, but other capital letters are not: "5 mW" is not "5 MW".
+
+    False for less than 3 words. There, a small thing can be all that counts: "Cl-", "mW" or ";".
+    """
+    words = split_sentence(answer)
+    without_signs = STARS.sub(r"\2", text).replace("`", "")
+    return len(words) >= 3 and any(
+        len(words) == len(saved) and all(a in (b, b.lower()) for a, b in zip(words, saved))
+        for saved in (split_sentence(text), split_sentence(without_signs))
+    )
+
+
+def split_sentence(text: str) -> list[str]:
+    """Return the words, without the capital letter at the start and the full stop at the end."""
+    text = text.strip().replace("\u2019", "'")
+    return (text[:1].lower() + text[1:]).removesuffix(".").split()
+
+
 def is_same_text(answer: str, fact: str) -> bool:
-    """Say whether both have the same words in the same order. Case and punctuation do not matter."""
+    """Say whether both have the same words in the same order. Case and punctuation do not matter.
+
+    Enough to show a text only once, but not for a grade: "(a + b) * 2" is the same as "a + b * 2".
+    """
     answer_words, fact_words = [
         WORDS_AND_SIGNS.findall(BOLD.sub("", text.casefold())) for text in (answer, fact)
     ]

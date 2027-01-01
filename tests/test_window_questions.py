@@ -9,16 +9,21 @@ from pydantic import ValidationError
 from window.questions import (
     CHECK_RULES,
     CHOICE_RULES,
+    GRADE_RULES,
     TYPED_RULES,
     Check,
     ChoiceDraft,
     Draft,
+    GradeReply,
     TypedDraft,
     agrees_with_key,
     choose_notes,
     gives_away,
+    is_repeated,
     name_options,
     read_draft,
+    read_grade,
+    says_nothing_new,
     simplify_option,
 )
 
@@ -58,6 +63,7 @@ def read_prompt(title):
 def test_the_prompts_are_those_of_the_design():
     assert CHOICE_RULES == read_prompt("Writing a choice")
     assert CHECK_RULES == read_prompt("Checking a choice")
+    assert GRADE_RULES == read_prompt("Grading")
 
 
 def test_the_prompt_for_a_typed_question_has_only_two_differences():
@@ -230,6 +236,90 @@ def test_gives_away(question, answer, expected):
     assert gives_away(question, answer) is expected
 
 
+ONE_PLATE = "One plate sinks under another plate."
+
+
+@pytest.mark.parametrize(
+    "question, answer",
+    [
+        ("What occurs when one tectonic plate sinks beneath another plate?", ONE_PLATE),
+        ("What occurs when one tectonic plate sinks beneath another?", ONE_PLATE),
+        (
+            "What occurs when one tectonic plate sinks beneath another plate?",
+            "At a subduction zone, one plate sinks under another plate.",
+        ),
+        ("What is it called when a plate is sinking below the other one?", ONE_PLATE),
+        ("What do arteries do when they carry blood from the heart?", "An artery carries blood."),
+        ("What happens when warm, wet air rises?", "Warm air is rising."),
+        ("What makes the cells' walls and the plants' leaves stiff?", "Cells, walls and leaves."),
+        (
+            "Why does testing yourself help memory more than re-reading a text?",
+            "Testing yourself helps memory more than reading a text again.",
+        ),
+    ],
+)
+def test_the_question_must_not_say_the_same_as_the_answer(question, answer):
+    assert says_nothing_new(question, answer)
+    with pytest.raises(ValueError, match="stands in the question"):
+        read_typed(question=question, right_answer=answer)
+    with pytest.raises(ValueError, match="stands in the question"):
+        read_choice(question=question, right_answer=answer)
+
+
+@pytest.mark.parametrize(
+    "question, answer",
+    [
+        ("What is subduction?", ONE_PLATE),
+        ("What happens to a plate in such a zone?", "It sinks under another plate."),
+        (
+            "Where does a plate sink under another one?",
+            "At a subduction zone, one plate sinks under another plate.",
+        ),
+        ("What happens when water freezes in a rock?", "In a rock, water freezes and expands."),
+        ("How does water change the melting point of a rock?", "It lowers the melting point."),
+        ("How many atoms does RuBP have?", "RuBP has five atoms."),
+        ("How many chambers does the left side have?", "One chamber."),  # here it is a number
+        ("Does rubber conduct electricity?", "Rubber does not conduct electricity."),
+        # All words are in the question, but they say something else there.
+        ("What happens to the supply when the price rises?", "The supply rises."),
+        ("How does the pitch change with a higher frequency?", "The pitch is higher."),
+        ("What is the force F for the mass m and the acceleration a?", "F = m * a"),
+        ("What does the synthase of ATP make?", "ATP synthase"),
+        ("Who is it?", "the other"),  # an answer without any word that says something
+        ("Which sign stands for a product?", "*"),
+        # Short answers, and words that differ only in their endings
+        ("What is the past tense of the verb 'walk'?", "walked"),
+        ("What is the past tense of 'walk'?", "The past tense of 'walk' is 'walked'."),
+        ("¿Cuál es el plural de 'flor'?", "El plural de 'flor' es 'flores'."),
+        ("What is the past tense of 'I walk home'?", "I walked home."),
+        ("What is the past tense of \u201cI walk home\u201d?", "I walked home."),
+        ("What happens to the pressure of a gas when its temperature increases?", "It increases."),
+        ("Which vitamin is good for the eyes?", "Vitamin A."),
+    ],
+)
+def test_a_question_that_has_some_words_of_the_answer_is_good(question, answer):
+    assert not says_nothing_new(question, answer)
+    assert read_typed(question=question, right_answer=answer).question == question
+
+
+@pytest.mark.parametrize(
+    "question, expected",
+    [
+        ("What is RuBP?", True),
+        ("what is rubp", True),
+        (" What is \u201cRuBP\u201d ?", True),
+        ("What is G3P?", True),  # not only the newest one
+        ("What is RuBP made of?", False),
+        ("What is m * a?", True),
+        ("What is m / a?", False),
+    ],
+)
+def test_repeated_questions(question, expected):
+    asked = ["What is G3P?", "What is m * a?", "What is RuBP?"]
+    assert is_repeated(question, asked) is expected
+    assert not is_repeated(question, [])
+
+
 @pytest.mark.parametrize("number", [0, 1, 2, 4])
 def test_there_must_be_3_wrong_answers(number):
     answers = [{"text": f"wrong {n}", "why_wrong": "No."} for n in range(number)]
@@ -278,3 +368,54 @@ def test_the_check_explains_before_it_decides():
     # The model writes the fields in the order of the schema.
     judged = Check.model_json_schema()["$defs"]["Judged"]
     assert list(judged["properties"]) == ["reason", "is_right"]
+
+
+# A grade
+
+
+GRADE = {
+    "answer_says": "five",
+    "missing_part": "none",
+    "verdict": "right",
+    "explanation": " Your notes say the same.\u0007 ",
+    "correct": True,
+}
+
+
+@pytest.mark.parametrize(
+    "verdict, correct",
+    [("right", True), ("wrong", False), ("only a part", False), ("no answer", False)],
+)
+def test_only_the_verdict_right_is_correct(verdict, correct):
+    # The explanation gives the reason for the verdict, so the verdict counts.
+    for last_field in (True, False):
+        grade = read_grade(json.dumps(GRADE | {"verdict": verdict, "correct": last_field}))
+        assert grade.correct is correct
+        assert grade.explanation == "Your notes say the same."
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"verdict": "maybe"},
+        {"verdict": None},
+        {"explanation": " "},
+        {"explanation": "a" * 1001},
+        {"correct": "yes"},
+        {"more": "x"},
+    ],
+)
+def test_a_grade_with_another_form_is_refused(changes):
+    with pytest.raises(ValueError):
+        read_grade(json.dumps(GRADE | changes))
+
+
+def test_a_grade_without_a_verdict_is_refused():
+    with pytest.raises(ValueError):
+        read_grade(json.dumps({"explanation": "Your notes say the same.", "correct": True}))
+
+
+def test_the_verdict_comes_before_its_explanation_and_something_short_after_it():
+    """The model writes the fields in this order. An explanation at the end went on and on."""
+    fields = list(GradeReply.model_json_schema()["properties"])
+    assert fields == ["answer_says", "missing_part", "verdict", "explanation", "correct"]
