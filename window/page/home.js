@@ -40,7 +40,9 @@ export function when(days) {
 /** The line next to the name of a part. The first one that fits. */
 function statusOf(part) {
   const run = part.open_run;
-  if (run) return `Question ${run.position + 1} of ${run.size}`;
+  if (run) {
+    return `${run.type === "practice" ? "Practice" : "Question"} ${run.position + 1} of ${run.size}`;
+  }
   if (part.comes_back_in === 0) return "Comes back today";
   if (part.comes_back_in !== null) return `Mastered, back ${when(part.comes_back_in)}`;
   if (part.mastered) return "Mastered";
@@ -55,19 +57,32 @@ function nextStep(part) {
   return part.last_total === null ? "Start" : "Continue with";
 }
 
-/** The share of right answers, from 0 to 1. */
+/** The share of right answers in the last result, from 0 to 1. */
 function shareOf(part) {
   return part.last_total === null ? 0 : part.last_right / part.last_total;
 }
 
-function barHtml(part) {
+/** A bar with a line at 90 %. `text` says the same to a screen reader. */
+function barHtml(share, text, look = "") {
+  return `
+    <span class="bar ${look}" role="img" aria-label="${text}">
+      <i style="width: ${share * 100}%"></i>
+    </span>`;
+}
+
+function resultBarHtml(part) {
   const text = part.last_total === null
     ? "No result yet"
     : `Last result: ${part.last_right} of ${part.last_total} right`;
-  return `
-    <span class="bar ${part.mastered ? "done" : ""}" role="img" aria-label="${text}">
-      <i style="width: ${shareOf(part) * 100}%"></i>
-    </span>`;
+  return barHtml(shareOf(part), text, part.mastered ? "done" : "");
+}
+
+/** The open round of a part. Without one, the last result: a practice does not count, and a review
+ * belongs to a part that is still mastered. */
+function newestBarHtml(part) {
+  const run = part.open_run;
+  if (run?.type !== "round") return resultBarHtml(part);
+  return barHtml(run.right / run.size, `This round: ${run.right} of ${run.size} right so far`);
 }
 
 /** "1 of 3 mastered" */
@@ -109,7 +124,7 @@ function topicCard(topic) {
       <button id="part-${part.id}" class="part" data-do="open-part" data-id="${part.id}">
         <b>${nameHtml(part.name)}</b>
         <span class="small soft">${statusOf(part)}</span>
-        ${barHtml(part)}
+        ${newestBarHtml(part)}
       </button>
     </li>`);
   return `
@@ -182,7 +197,7 @@ function topicResults(topic) {
     <li class="part">
       <span>${nameHtml(part.name)}</span>
       <b>${part.last_total === null ? "New" : `${part.last_right} of ${part.last_total}`}</b>
-      ${barHtml(part)}
+      ${resultBarHtml(part)}
     </li>`);
   return `<div><h2 class="h3">${nameHtml(topic.name)}</h2><ul class="plain">${rows.join("")}</ul></div>`;
 }

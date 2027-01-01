@@ -468,7 +468,7 @@ def test_every_state_of_a_part_on_topics(open_page, server):
     ]
     bars = page.locator(".part .bar i")
     widths = [bar.evaluate("bar => bar.style.width") for bar in bars.all()]
-    assert widths == ["90%", "100%", "0%", "70%", "0%"]
+    assert widths == ["90%", "100%", "30%", "70%", "0%"]
     expect(page.locator(".part .bar.done")).to_have_count(2)  # the yellow ones
     expect(page.locator(".card-head")).to_contain_text("2 of 5 mastered")
     expect(page.get_by_role("heading", name="1 topic to review today")).to_be_visible()
@@ -506,6 +506,53 @@ def test_every_state_of_a_part_on_progress(open_page, server):
         "Today | Today | Biology",  # the nearest day first
         "Later | tomorrow | Physics",
         "Mastered | in 3 days | Biology",
+    ]
+
+
+def read_bars(page):
+    """Return the width of each bar, and what a screen reader says about it."""
+    return page.locator(".part .bar").evaluate_all(
+        "bars => bars.map(bar => [bar.firstElementChild.style.width, bar.ariaLabel])"
+    )
+
+
+def test_the_bar_of_an_open_round_shows_this_round(open_page, server):
+    """And not the last one. Next to it stands the question of this round too."""
+    save_settings(server.data, MODEL, DAY, "choice", 10, True, True, "late-night")
+    new, tried, practice, review = add_notes(server.data, New=8, Tried=8, Practice=8, Review=8)
+    finish_run(server.data, tried, "round", right=6)
+    finish_run(server.data, practice, "round", right=4)
+    finish_run(server.data, review, "round", right=8, today=DAY - timedelta(days=3))
+    for part_id, type in [
+        (new, "round"), (tried, "round"), (practice, "practice"), (review, "review")
+    ]:
+        study = start_run(server.data, MODEL, DAY, part_id, type)
+        while study["run"]["position"] < 3:
+            study = take_step(server.data, study, right=study["run"]["position"] < 2)
+    page = open_page()
+    assert rows_of(page, ".part") == [
+        "New | Question 4 of 8",
+        "Tried | Question 4 of 8",
+        "Practice | Practice 4 of 4",
+        "Review | Question 4 of 4",
+    ]
+    assert read_bars(page) == [
+        ["25%", "This round: 2 of 8 right so far"],
+        ["25%", "This round: 2 of 8 right so far"],
+        ["50%", "Last result: 4 of 8 right"],  # a practice does not count
+        ["100%", "Last result: 8 of 8 right"],  # the part is still mastered
+    ]
+    expect(
+        button(page, "New Question 4 of 8 This round: 2 of 8 right so far")
+    ).to_be_visible()
+
+    button(page, "Progress").click()
+    expect(title(page)).to_have_text("1 of 4 parts mastered")
+    assert read_bars(page) == [
+        ["0%", "No result yet"],
+        ["75%", "Last result: 6 of 8 right"],
+        ["50%", "Last result: 4 of 8 right"],
+        ["100%", "Last result: 8 of 8 right"],
     ]
 
 

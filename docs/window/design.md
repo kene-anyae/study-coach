@@ -686,7 +686,7 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | "I don't know" | "Here is the answer", the right answer and the sentence. For a choice, "That was a misclick" works. For a typed question there is no button to change the grade |
 | The right answer is the sentence from the notes | It is shown once, see [The same text twice](#the-same-text-twice) |
 | A question is not ready | The moving line, and "The coach is writing your question. The first one can take a minute." |
-| A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10" |
+| A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10". On Topics, its bar then shows this round: how many of its questions are right so far. An open practice says "Practice 2 of 4" and does not change the bar, because it does not count. An open review does not change it either, because the part is still mastered. On Progress, every bar shows the last result |
 | Card of a topic | At the bottom a link "Delete this topic" |
 | First start | The second point says "Read the part once, then answer one question at a time." |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |

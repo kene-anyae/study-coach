@@ -71,7 +71,7 @@ Works without the model. Also repairs days that are too far away, see [design.md
          "mastered": true, "comes_back_in": 3, "open_run": null},
         {"id": 2, "name": "Calvin cycle", "facts": 11, "last_right": 7, "last_total": 10,
          "mastered": false, "comes_back_in": null,
-         "open_run": {"type": "round", "position": 3, "size": 10}},
+         "open_run": {"type": "round", "position": 3, "size": 10, "right": 2}},
         {"id": 3, "name": "Why it matters", "facts": 11, "last_right": null, "last_total": null,
          "mastered": false, "comes_back_in": null, "open_run": null}
       ]
@@ -86,9 +86,9 @@ Works without the model. Also repairs days that are too far away, see [design.md
 | `topics` | In the order in which they were added. An empty list means the first start |
 | `next_part` | The part for the main button of the topic, or null if all parts are mastered and none comes back today |
 | `comes_back_in` | Days. null if the part is not mastered, or if reviews are off |
-| `open_run` | `position` starts at 0, so the page shows "Question 4 of 10" |
+| `open_run` | `position` starts at 0, so the page shows "Question 4 of 10". `right` is how many of its questions are right so far |
 
-The page makes these itself: the line of a part (the first that fits: "Question 4 of 10", "Comes back today", "Mastered, back in 3 days", "Mastered", "7 of 10 last time", "Not started"), the weakest parts (not mastered, with a result, the lowest share first), and what comes back when (the nearest day first).
+The page makes these itself: the line of a part (the first that fits: "Question 4 of 10" or "Practice 2 of 4", "Comes back today", "Mastered, back in 3 days", "Mastered", "7 of 10 last time", "Not started"), the weakest parts (not mastered, with a result, the lowest share first), and what comes back when (the nearest day first).
 
 ### POST api/settings
 

@@ -69,7 +69,7 @@ def test_home_as_in_the_contract(data):
     finish_run(data, calvin, "round", right=7)
     study = start_run(data, MODEL, DAY, calvin, "round")
     while study["run"]["position"] < 3:
-        study = take_step(data, study)
+        study = take_step(data, study, right=study["run"]["position"] < 2)
 
     assert get_home(data, MODEL, DAY) == {
         "settings": SETTINGS,
@@ -86,7 +86,7 @@ def test_home_as_in_the_contract(data):
                      "last_total": 10, "mastered": True, "comes_back_in": 3, "open_run": None},
                     {"id": calvin, "name": "Calvin cycle", "facts": 11, "last_right": 7,
                      "last_total": 10, "mastered": False, "comes_back_in": None,
-                     "open_run": {"type": "round", "position": 3, "size": 10}},
+                     "open_run": {"type": "round", "position": 3, "size": 10, "right": 2}},
                     {"id": why, "name": "Why it matters", "facts": 11, "last_right": None,
                      "last_total": None, "mastered": False, "comes_back_in": None,
                      "open_run": None},
@@ -121,6 +121,26 @@ def test_which_part_is_next(data):
     finish_run(data, first, "round", right=5)
     assert next_part() is None  # all are mastered
     assert next_part(DAY + timedelta(days=3)) == first
+
+
+@pytest.mark.parametrize("type", ["practice", "round"])
+def test_an_open_run_counts_its_own_right_answers(data, type):
+    """Also the one that is still on the screen with its grade, and none of an earlier round."""
+    [part_id] = add_notes(data, Cells=4)
+    change_settings(data, kind="choice")
+    finish_run(data, part_id, "round", right=3)
+    start_run(data, MODEL, DAY, part_id, type)
+    write_all(data)
+    study = get_study(data, MODEL)
+    runs = [parts_of(data)["Cells"]["open_run"]]
+    for is_right in (True, False, True):
+        study = take_step(data, study, right=is_right)
+        runs.append(parts_of(data)["Cells"]["open_run"])
+        study = take_step(data, study)  # "Next question"
+    assert runs == [
+        {"type": type, "position": position, "size": 4, "right": right}
+        for position, right in [(0, 0), (0, 1), (1, 1), (2, 2)]
+    ]
 
 
 # The calendar

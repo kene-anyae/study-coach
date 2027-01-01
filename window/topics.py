@@ -127,7 +127,9 @@ def list_parts(connection: Connection, topic_id: int, today: date) -> list[dict]
     rows = connection.execute(
         """
         SELECT parts.id, name, last_right, last_total, due, type, rounds.position, size,
-               (SELECT count(*) FROM facts WHERE part_id = parts.id) AS facts
+               (SELECT count(*) FROM facts WHERE part_id = parts.id) AS facts,
+               (SELECT count(*) FROM questions WHERE round_id = rounds.id AND correct = 1)
+                   AS right_so_far
         FROM parts LEFT JOIN rounds ON part_id = parts.id AND rounds.position < size
         WHERE topic_id = ? ORDER BY parts.position
         """,
@@ -135,7 +137,12 @@ def list_parts(connection: Connection, topic_id: int, today: date) -> list[dict]
     )
     parts = []
     for row in rows:
-        open_run = {"type": row["type"], "position": row["position"], "size": row["size"]}
+        open_run = {
+            "type": row["type"],
+            "position": row["position"],
+            "size": row["size"],
+            "right": row["right_so_far"],
+        }
         parts.append({
             "id": row["id"],
             "name": row["name"],
