@@ -496,6 +496,17 @@ def test_not_running_but_in_the_install_folder(no_ollama):
     assert "Start menu" in error_from(check_ollama, MODEL, FakeOllama(REFUSED).transport)
 
 
+def test_not_installed_when_localappdata_is_missing_even_with_file_in_cwd(no_ollama, monkeypatch):
+    program = no_ollama / "Programs" / "Ollama" / "ollama.exe"
+    program.parent.mkdir(parents=True)
+    program.touch()
+    monkeypatch.delenv("LOCALAPPDATA")
+    monkeypatch.chdir(no_ollama)
+    message = error_from(check_ollama, MODEL, FakeOllama(REFUSED).transport)
+    assert "https://ollama.com/download" in message
+    assert "Start menu" not in message
+
+
 @pytest.mark.parametrize(
     "answer",
     [

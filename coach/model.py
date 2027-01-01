@@ -242,9 +242,11 @@ def not_reachable_error() -> ModelError:
 
 def is_ollama_installed() -> bool:
     """Look on the PATH, and in the folder where Ollama's Windows installer puts it."""
+    if shutil.which("ollama") is not None:
+        return True
     # A terminal that was open during the installation still has the old PATH.
-    installed = Path(os.environ.get("LOCALAPPDATA", ""), "Programs", "Ollama", "ollama.exe")
-    return shutil.which("ollama") is not None or installed.is_file()
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    return bool(local_app_data) and Path(local_app_data, "Programs", "Ollama", "ollama.exe").is_file()
 
 
 def cloud_error(name: str) -> ModelError:
