@@ -16,8 +16,8 @@ const FIRST_STEPS = `
         <ol class="points">
           <li>Pick a file with your notes, or paste them.</li>
           <li>Read the part once, then answer one question at a time.</li>
-          <li>Get 9 of 10 right, and that part is mastered. It comes back a few days later, so you
-            keep it.</li>
+          <li>Get at least 90 % right, and that part is mastered. It comes back a few days later, so
+            you keep it.</li>
         </ol>
         <div class="row">
           <button id="main-button" class="button" data-do="add-notes">Add my notes</button>

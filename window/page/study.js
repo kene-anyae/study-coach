@@ -301,8 +301,8 @@ function resultWords({ type, needed, passed, comes_back_in: days }) {
   }
   return {
     title: "Not yet",
-    text: `You need ${needed}. The next round has new questions and starts from zero, so this one `
-      + "does not hold you back.",
+    text: `You need ${needed}. The next round starts from zero and asks in other words, so this `
+      + "one does not hold you back.",
   };
 }
 

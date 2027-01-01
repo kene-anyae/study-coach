@@ -191,8 +191,8 @@ def test_8_of_10_is_not_enough_and_the_next_round_starts_from_zero(open_page, se
     button(page, "See the result").click()
     expect(page.locator(".big")).to_have_text("8 of 10")
     expect(page.get_by_role("heading", name="Not yet")).to_be_visible()
-    expect(main(page)).to_contain_text("You need 9. The next round has new questions and starts "
-                                       "from zero, so this one does not hold you back.")
+    expect(main(page)).to_contain_text("You need 9. The next round starts from zero and asks in "
+                                       "other words, so this one does not hold you back.")
     expect(main(page)).to_contain_text("Go over these 2")
 
     # The result stays when the window gets the focus, although the program does not know it.

@@ -25,7 +25,8 @@ from window_fakes import (
 
 from window.topics import delete_topic, save_notes, save_settings
 
-SAMPLE = (Path(__file__).parent.parent / "notes" / "sample.md").read_text(encoding="utf-8")
+PROJECT = Path(__file__).parent.parent
+SAMPLE = (PROJECT / "notes" / "sample.md").read_text(encoding="utf-8")
 ALL_TABLES = ("topics", "parts", "facts", "rounds", "questions", "settings")
 
 
@@ -99,6 +100,20 @@ def test_the_first_steps_and_the_sample_notes_with_one_button(open_page, server)
     assert read(server.data, "SELECT name, source FROM topics") == [
         ("Photosynthesis", "sample.md")
     ]
+
+
+def test_the_first_screen_and_the_readme_say_the_same_about_a_round(open_page):
+    """A short part has fewer than 10 questions, so "9 of 10" would be wrong there."""
+    readme = (PROJECT / "README.md").read_text(encoding="utf-8")
+    for_the_window = readme.partition("## Use the window")[2].partition("## The terminal")[0]
+    page = open_page()
+    expect(page.locator("ol li").last).to_contain_text("Get at least 90 % right")
+    assert "at least 90 % right" in for_the_window
+    for text in (page.locator("main").inner_text(), for_the_window):
+        assert "9 of 10" not in text
+    # No part has new questions for ever, so nobody promises them.
+    assert "the next round starts from zero and asks in other words" in for_the_window
+    assert "new questions" not in for_the_window
 
 
 def test_progress_and_question_at_the_first_start(open_page):

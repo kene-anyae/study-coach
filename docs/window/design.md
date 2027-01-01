@@ -677,6 +677,7 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Where | Here |
 |---|---|
 | Before a round | Title "Your notes" and the blocks of the part, instead of "The short version". `item` blocks become a list, `text` a paragraph, `heading` an `h3`, `table` and `code` a `pre` that scrolls sideways |
+| The result of a round that was not enough | It says that the next round starts from zero and asks in other words. It does not promise new questions, because there are only as many as the part has facts |
 | After a round that was not enough | The same page, with "What went wrong" and the missed questions above the notes, and no practice. Each one has what the student answered and why that was not right, then the right answer. After "I don't know", and in the result, there is only the right answer |
 | After a choice | The right option is marked, and the option that was picked has its reason in small text. Below the options: "From your notes" and the sentence. The other two options get no reason |
 | After a typed answer | The grade, the right answer if it was wrong, "From your notes" and the sentence, then the model's explanation in small text |
@@ -688,7 +689,7 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | A question is not ready | The moving line, and "The coach is writing your question. The first one can take a minute." |
 | A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10". On Topics, its bar then shows this round: how many of its questions are right so far. An open practice says "Practice 2 of 4" and does not change the bar, because it does not count. An open review does not change it either, because the part is still mastered. On Progress, every bar shows the last result |
 | Card of a topic | At the bottom a link "Delete this topic" |
-| First start | The second point says "Read the part once, then answer one question at a time." |
+| First start | The second point says "Read the part once, then answer one question at a time." The third says "at least 90 %" and not "9 of 10", because a short part has fewer questions |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
 | Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. The buttons of a result do the same below the missed questions. With two columns, "Add notes" does it too. With one column it stands below the topics |
 | Other languages | Every text from the notes, the model or the student has `dir="auto"`, and a name inside one of our sentences is in a `bdi`. So an Arabic text begins at the right, its bullets are there too, and its full stop is on the left |
