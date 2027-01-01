@@ -1,0 +1,250 @@
+"""What counts as a fact. The tables are in docs/window/design.md."""
+
+import time
+from pathlib import Path
+
+import pytest
+
+from coach.notes import parse_notes
+from window.facts import find_facts, read_blocks
+
+SAMPLE = Path(__file__).parent.parent / "notes" / "sample.md"
+
+WORKED_EXAMPLE = """\
+The war began in 1914. Most of Europe was at war within a week, e.g. Germany. Who expected that?
+
+- `break` ends the loop at once.
+- inertia
+
+| Planet | Moons |
+|---|---|
+| Earth | 1 |
+| Mars | 2 |
+"""
+
+
+def block(kind, text):
+    return {"kind": kind, "text": text}
+
+
+def test_the_worked_example_has_5_facts():
+    assert find_facts(WORKED_EXAMPLE) == [
+        "The war began in 1914.",
+        "Most of Europe was at war within a week, e.g. Germany.",
+        "`break` ends the loop at once.",
+        "Planet: Earth; Moons: 1",
+        "Planet: Mars; Moons: 2",
+    ]
+    assert read_blocks(WORKED_EXAMPLE) == [
+        block("text", WORKED_EXAMPLE.split("\n")[0]),
+        block("item", "`break` ends the loop at once."),
+        block("item", "inertia"),
+        block("table", "| Planet | Moons |\n|---|---|\n| Earth | 1 |\n| Mars | 2 |"),
+    ]
+
+
+def test_the_sample_notes_have_11_facts_in_each_part():
+    notes = parse_notes(SAMPLE.read_text(encoding="utf-8"), file_topic="sample")
+    assert [len(find_facts(text)) for text in notes.sections.values()] == [11, 11, 11]
+
+
+# Items
+
+
+@pytest.mark.parametrize(
+    "marker", ["- ", "* ", "+ ", "1. ", "12) ", "- [ ] ", "* [x] ", "      - ", "\t\t1. ", "-\t"]
+)
+def test_an_item_is_one_fact_at_any_depth(marker):
+    text = f"{marker}Cells are small. They have a nucleus."
+    assert read_blocks(text) == [block("item", "Cells are small. They have a nucleus.")]
+    assert find_facts(text) == ["Cells are small. They have a nucleus."]
+
+
+def test_lines_directly_below_an_item_belong_to_it():
+    text = (
+        "- Cells are\n  very   small\nin most animals.\n"
+        "  - A nucleus is inside.\n\n"
+        "Other text here."
+    )
+    assert read_blocks(text) == [
+        block("item", "Cells are very small in most animals."),
+        block("item", "A nucleus is inside."),
+        block("text", "Other text here."),
+    ]
+
+
+@pytest.mark.parametrize("empty", ["-", "- ", "*", "  +  "])
+def test_an_item_without_text_is_nothing(empty):
+    text = f"- Cells are small.\n{empty}\n- Atoms are smaller."
+    assert find_facts(text) == ["Cells are small.", "Atoms are smaller."]
+    assert len(read_blocks(text)) == 2
+
+
+# Text
+
+
+def test_each_sentence_of_a_text_is_a_fact():
+    text = (
+        "Cells are small. They have\na nucleus! 3 of them (or more) are here.\n\n"
+        "Another text here."
+    )
+    assert len(read_blocks(text)) == 2
+    assert find_facts(text) == [
+        "Cells are small.",
+        "They have a nucleus!",
+        "3 of them (or more) are here.",
+        "Another text here.",
+    ]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Many animals, e.g. Dogs, have four legs.",
+        "The book by J. Smith is famous.",
+        "J. Smith wrote a famous book.",
+        "J. R. Smith wrote a famous book.",
+        "Pi is about 3.14 in most books.",
+        "It costs 5 dollars. or less.",
+    ],
+)
+def test_these_points_do_not_end_a_sentence(sentence):
+    assert find_facts(sentence) == [sentence]
+
+
+@pytest.mark.parametrize("start", ['"', "'", "(", "["])
+def test_a_sentence_can_start_with_a_quote_or_a_bracket(start):
+    assert find_facts(f"Cells are small. {start}Atoms are smaller.") == [
+        "Cells are small.",
+        f"{start}Atoms are smaller.",
+    ]
+
+
+# Tables
+
+
+def test_a_table_without_outer_lines_and_with_an_escaped_one():
+    text = "Sign | Meaning\n:--- | :---:\na \\| b | either one is true"
+    assert find_facts(text) == ["Sign: a | b; Meaning: either one is true"]
+
+
+def test_a_cell_or_a_name_can_be_missing():
+    text = (
+        "| | Moons | Color |\n|-|-|-|\n"
+        "| Mars | 2 | red |\n| The Earth | | blue | extra |\n| | | |"
+    )
+    assert find_facts(text) == ["Mars; Moons: 2; Color: red", "The Earth; Color: blue"]
+
+
+def test_a_table_can_stand_directly_between_other_text():
+    text = "All the planets:\n| Planet | Moons |\n|---|---|\n| Mars | 2 |\nMars is very red."
+    assert [found["kind"] for found in read_blocks(text)] == ["text", "table", "text"]
+    assert find_facts(text) == ["Planet: Mars; Moons: 2", "Mars is very red."]
+
+
+@pytest.mark.parametrize(
+    "text", ["One | two are here\n---", "a | b is here\n|---|", "| one or two |", "|\n|"]
+)
+def test_lines_with_a_bar_are_not_always_a_table(text):
+    assert "table" not in [found["kind"] for found in read_blocks(text)]
+
+
+# Code, headings and lines
+
+
+def test_code_has_no_facts():
+    code = "for x in y:\n    print(x is not None)"
+    text = f"The loop runs twice:\n```python\n{code}\n```\nIt ends then."
+    assert read_blocks(text) == [
+        block("text", "The loop runs twice:"),
+        block("code", code),
+        block("text", "It ends then."),
+    ]
+    assert find_facts(text) == ["It ends then."]
+
+
+def test_code_can_stand_deep_in_a_list():
+    text = (
+        "- Loops in Python:\n"
+        "    - A loop can end early:\n"
+        "        ~~~~\n"
+        "        # this is a comment\n"
+        "          - so is this one here\n"
+        "        ~~~\n"
+        "        ~~~~\n"
+        "    - It can also go on."
+    )
+    assert read_blocks(text) == [
+        block("item", "Loops in Python:"),
+        block("item", "A loop can end early:"),
+        block("code", "# this is a comment\n  - so is this one here\n~~~"),
+        block("item", "It can also go on."),
+    ]
+
+
+def test_code_without_an_end_goes_on_to_the_last_line():
+    assert read_blocks("```\nx is not None\n\n- y is not None") == [
+        block("code", "x is not None\n\n- y is not None")
+    ]
+
+
+def test_headings_have_no_facts():
+    text = "### All about the cells\nCells are small.\n###### Deeper and deeper\n# A second title"
+    assert read_blocks(text) == [
+        block("heading", "All about the cells"),
+        block("text", "Cells are small."),
+        block("heading", "Deeper and deeper"),
+        block("heading", "A second title"),
+    ]
+    assert find_facts(text) == ["Cells are small."]
+
+
+@pytest.mark.parametrize("line", ["---", "***", "___", "- - -", "-----------", "", "  \t"])
+def test_a_line_between_two_texts_is_nothing(line):
+    text = f"Cells are small\n{line}\nAtoms are tiny"
+    assert read_blocks(text) == [block("text", "Cells are small"), block("text", "Atoms are tiny")]
+
+
+# What does not count
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "two words",
+        "- What is a cell?",
+        "- These are the cells:",
+        "- **These are the cells:**",
+        "- " + "a " * 250 + "b",
+        "- " + "a" * 501,
+        "```\nthis is code\n```",
+        "",
+    ],
+)
+def test_this_is_not_a_fact(text):
+    assert find_facts(text) == []
+
+
+def test_3_words_and_500_characters_are_still_a_fact():
+    longest = "a b " + "c" * 496
+    assert find_facts(f"- one two three\n- {longest}") == ["one two three", longest]
+
+
+def test_two_equal_facts_count_once():
+    text = "- Cells are small.\n- Atoms are smaller.\n\nCells are   small."
+    assert find_facts(text) == ["Cells are small.", "Atoms are smaller."]
+
+
+# Strange input
+
+
+@pytest.mark.parametrize(
+    "piece",
+    [". ", "- ", "-  ", "- [x] ", "1", "#", "`", "|", "\\|", "| - ", "*_", "A.\t", "A. ", "1. "]
+    + ["x. " + " " * 999, "|-\n", "```\n", "- a\n", "|a|b|\n|-|-|\n", "\n"],
+)
+def test_strange_notes_do_not_take_long(piece):
+    start = time.perf_counter()
+    find_facts(piece * (60_000 // len(piece)) + "x")
+    # This takes up to a tenth of a second. An expression that tries everything takes hours.
+    assert time.perf_counter() - start < 5

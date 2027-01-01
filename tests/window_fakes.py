@@ -1,0 +1,110 @@
+"""Helpers that several test files of the window share."""
+
+from datetime import date
+
+from window.study import (
+    answer_question,
+    find_answer_to_grade,
+    find_question_to_write,
+    get_study,
+    next_question,
+    save_grade,
+    save_question,
+    start_run,
+)
+from window.topics import save_notes
+
+DAY = date(2026, 3, 1)
+MODEL = {"state": "ready", "title": None, "text": None, "done": None, "total": None}
+
+
+def make_notes(**parts):
+    """Return notes about Biology. make_notes(Cells=5) has one part with 5 facts."""
+    lines = ["# Biology"]
+    for name, facts in parts.items():
+        lines.append(f"\n## {name}")
+        lines += [f"- {name} fact number {number}" for number in range(1, facts + 1)]
+    return "\n".join(lines)
+
+
+def add_notes(data, **parts):
+    """Save make_notes(...) and return the ids of the parts."""
+    home = save_notes(data, MODEL, DAY, make_notes(**parts), "biology.md", replace=True)
+    return [part["id"] for part in home["topics"][-1]["parts"]]
+
+
+def read(data, query, *values):
+    """Return the rows of a query as tuples, to look at what is really saved."""
+    with data.transaction() as connection:
+        return [tuple(row) for row in connection.execute(query, values)]
+
+
+def write_question(data):
+    """Write one question, as the worker does it. Return its fact, or None if nothing is missing.
+
+    The right option is always "right", and it is not always in the same place.
+    """
+    job = find_question_to_write(data)
+    if job is None:
+        return None
+    options = None
+    if job["kind"] == "choice":
+        options = [{"text": f"wrong {n}", "why": f"Reason {n}."} for n in (1, 2, 3)]
+        options.insert(job["fact_id"] % 4, {"text": "right", "why": None})
+    question = f"Question {len(job['asked']) + 1} about {job['fact']}?"
+    save_question(data, job["fact_id"], job["kind"], question, "right", options)
+    return job["fact"]
+
+
+def write_all(data):
+    """Write until nothing is missing. Return the facts."""
+    facts = []
+    while (fact := write_question(data)) is not None:
+        facts.append(fact)
+    return facts
+
+
+def grade_answer(data):
+    """Grade one typed answer, as the worker does it. Only "right" is right."""
+    job = find_answer_to_grade(data)
+    save_grade(data, job["question_id"], job["answer"] == "right", "Your notes say it like this.")
+
+
+def reply_to(question, right=True):
+    """Return what the page sends for a right or a wrong answer."""
+    if question["kind"] == "typed":
+        return {"text": "right" if right else "wrong"}
+    return {"option": question["options"].index("right" if right else "wrong 2")}
+
+
+def take_step(data, study, today=DAY, right=True):
+    """Do the one thing that comes next in a run: write, answer, grade or go on."""
+    step = find_step(study)
+    if step == "write":
+        write_question(data)
+    elif step == "grade":
+        grade_answer(data)
+    elif step == "answer":
+        question = study["run"]["question"]
+        return answer_question(data, MODEL, question["id"], **reply_to(question, right))
+    else:
+        return next_question(data, MODEL, today, study["run"]["question"]["id"])
+    return get_study(data, MODEL)
+
+
+def find_step(study):
+    """Return the name of what comes next in a run."""
+    if study["run"]["waiting"] is not None:
+        return {"question": "write", "grade": "grade"}[study["run"]["waiting"]]
+    return "answer" if study["run"]["question"]["state"] == "open" else "next"
+
+
+def finish_run(data, part_id, type, right, today=DAY):
+    """Start a run, answer the first `right` questions right and the others wrong.
+
+    Return the result, or the first question of the round after a practice.
+    """
+    study = start_run(data, MODEL, today, part_id, type)
+    while study["stage"] == "question" and study["run"]["type"] == type:
+        study = take_step(data, study, today, right=study["run"]["position"] < right)
+    return study
