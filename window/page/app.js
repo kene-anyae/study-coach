@@ -1,24 +1,25 @@
 // The start of the page: what each button does, the keys, and the events of the window.
 
-import {
-  clearError, closeDialog, esc, showError, showToast, watchDialog,
-} from "./basics.js";
-import { when } from "./home.js";
+import { clearError, closeDialog, showError, showToast, watchDialog } from "./basics.js";
 import {
   addSample, askToDelete, deleteTopic, openNotes, replaceNotes, saveNotes,
 } from "./notes.js";
-import { showInMain, showScreen, state, updateHome } from "./screens.js";
+import {
+  changeGrade, dontKnow, next, openPart, pick, readAgain, sendAnswer, startRun, stop, undo,
+} from "./run.js";
+import { refresh, showScreen, state, updateModel } from "./screens.js";
 import { openSettings } from "./settings.js";
 import { applyTheme } from "./theme.js";
-
-const main = document.querySelector("main");
 
 /* ---------- Buttons ---------- */
 
 // What a button does, by its data-do. The function gets all data- attributes of the button: with
 // data-id="3", `id` is "3". If it sends a request, it also needs isStillShown() from watchDialog().
 const ACTIONS = {
-  "show-screen": ({ screen }) => showScreen(screen),
+  "show-screen": ({ screen }) => {
+    showScreen(screen);
+    return refresh();
+  },
   "choose-topic": chooseTopic,
   "open-part": openPart,
   "add-notes": openNotes,
@@ -29,7 +30,23 @@ const ACTIONS = {
   "delete-topic": deleteTopic,
   settings: openSettings,
   close: () => closeDialog(),
-  start,
+  refresh,
+
+  // A run
+  "read-again": readAgain,
+  "start-run": startRun,
+  pick,
+  "dont-know": dontKnow,
+  "send-answer": sendAnswer,
+  undo,
+  "change-grade": changeGrade,
+  next,
+  stop,
+
+  // The model
+  "check-model": checkModel,
+  "download-model": () => updateModel("api/model/download", {}),
+  "stop-download": () => updateModel("api/model/stop", {}),
 };
 
 function chooseTopic({ id }) {
@@ -37,20 +54,9 @@ function chooseTopic({ id }) {
   showScreen("topics"); // on a narrow window the card of the topic is far above the list
 }
 
-function openPart({ id }) {
-  const isWanted = (part) => part.id === Number(id);
-  const topic = state.home.topics.find((one) => one.parts.some(isWanted));
-  const part = topic.parts.find(isWanted);
-  if (part.mastered && part.comes_back_in !== 0 && !part.open_run) {
-    const isComing = part.comes_back_in !== null;
-    showToast(isComing
-      ? `${part.name} is mastered and comes back ${when(part.comes_back_in)}.`
-      : `${part.name} is mastered.`);
-    return;
-  }
-  state.topicId = topic.id;
-  showScreen("study");
-  main.focus();
+function checkModel() {
+  showToast("Trying again."); // what is wrong can stay the same, and then nothing else changes
+  return updateModel("api/model/check", {});
 }
 
 document.addEventListener("click", async (event) => {
@@ -75,10 +81,22 @@ document.addEventListener("click", async (event) => {
   }
 });
 
-// A key that is held down counts once. Otherwise a long Enter would open a question and answer it.
+/* ---------- Keys ---------- */
+
 document.addEventListener("keydown", (event) => {
-  const isTyping = event.target.matches("textarea");
-  if (event.repeat && event.key === "Enter" && !isTyping) event.preventDefault();
+  const { key, repeat, target } = event;
+  if (key === "Enter") {
+    const isAnswer = target.id === "answer" && !event.shiftKey && !event.isComposing;
+    // A key that is held down counts once. Otherwise a long Enter would open a question and
+    // answer it. In a field, it can make many empty lines.
+    if (isAnswer || (repeat && !target.matches("textarea"))) event.preventDefault();
+    if (isAnswer && !repeat) document.getElementById("main-button").click();
+    return;
+  }
+  if (repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (document.querySelector("dialog[open]")) return;
+  const number = Math.max("1234".indexOf(key), "abcd".indexOf(key.toLowerCase()));
+  document.getElementById(`option-${number}`)?.click(); // only there while there is no answer yet
 });
 
 /* ---------- The window ---------- */
@@ -95,21 +113,10 @@ window.addEventListener("resize", () => {
 });
 
 // It can be another day since the window was used last, and then other parts come back.
-window.addEventListener("focus", () => updateHome("api/home").catch(showError));
+window.addEventListener("focus", () => refresh().catch(showError));
 
 /* ---------- Start ---------- */
 
-async function start() {
-  try {
-    await updateHome("api/home");
-  } catch (error) {
-    showInMain(`
-      <h1>Your topics cannot be shown</h1>
-      <p class="below-title">${esc(error.message)}</p>
-      <button id="main-button" class="button" data-do="start">Try again</button>`);
-  }
-}
-
 applyTheme();
 showScreen("topics");
-start();
+refresh();

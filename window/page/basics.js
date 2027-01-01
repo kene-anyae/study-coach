@@ -41,12 +41,15 @@ export function speak(text) {
 
 let toastTimer;
 
-/** Show a short message at the bottom. A longer one stays longer. */
-export function showToast(text) {
+/**
+ * Show a short message at the bottom. A longer one stays longer. A screen reader can say more,
+ * because a second speak() would replace the first one.
+ */
+export function showToast(text, spokenText = text) {
   toast.textContent = text;
   toast.hidePopover(); // what is shown last lies above everything else
   toast.showPopover();
-  speak(text);
+  speak(spokenText);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.hidePopover(), Math.max(3600, text.length * 80));
 }

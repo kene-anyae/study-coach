@@ -1,7 +1,7 @@
 // The settings and their dialog. Each click is saved at once.
 
 import { clearError, openDialog, showError } from "./basics.js";
-import { state, updateHome } from "./screens.js";
+import { state, updateHome, updateStudy } from "./screens.js";
 import { THEMES, applyTheme, drawTile } from "./theme.js";
 
 let unsaved = null; // the newest choice, until the program has answered
@@ -107,6 +107,8 @@ async function save() {
   try {
     await updateHome("api/settings", settings);
     if (unsaved === settings) unsaved = null;
+    // The notes before a round say how many questions it will have.
+    if (state.screen === "study") await updateStudy("api/study");
   } catch (error) {
     if (unsaved !== settings) return; // a newer click is on its way, with all five settings again
     unsaved = null;

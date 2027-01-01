@@ -487,7 +487,7 @@ def test_an_open_run_comes_before_everything_else(open_page, server):
     page = open_page()
     assert rows_of(page, ".part") == ["Cells | Question 1 of 4"]
     button(page, "Continue with Cells").click()
-    expect(title(page)).to_have_text("No question open")
+    expect(page.locator(".card-head")).to_have_text("Cells Review 1 of 4", use_inner_text=True)
 
 
 def test_all_parts_are_mastered(open_page, server):
@@ -534,9 +534,9 @@ def test_a_part_opens_the_question_screen(open_page, server):
     add_notes(server.data, Cells=3)
     page = open_page()
     button(page, "Start Cells").click()
-    expect(title(page)).to_have_text("No question open")
+    expect(title(page)).to_have_text("Cells")
     expect(page.locator("nav [aria-current=page]")).to_have_text("Question")
-    expect(page.get_by_role("main")).to_be_focused()
+    expect(button(page, "Practice first")).to_be_focused()
 
 
 # Settings
