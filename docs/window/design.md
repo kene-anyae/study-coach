@@ -455,7 +455,7 @@ Before each step it looks into the database. The first line that fits is done:
 | A reply has the wrong form, or the check finds not exactly one right option | The draft is thrown away. The next try also gets its question under `already_asked`, because without that the model wrote the same one again. 3 tries |
 | 3 tries were not enough | The fact gets `failed = 1` and is not used any more, until "Try again" or new notes. The next fact is taken. If all others are in the run already, one of them gets a second, different question |
 | 3 facts in a row fail, or none is left | The worker stops for this part. The page says so and has the button "Try again", which sets `failed` back to 0. Opening another part also starts the worker again |
-| A grade fails 3 times | The answer counts as not correct, with this text: `The coach could not grade this answer. Compare it with your notes, and change the grade if you were right.` The same rule as in the terminal version |
+| A grade fails 3 times | The answer counts as not correct, with this text: `The coach could not grade this answer. Compare it with your notes.` The button to change the grade is right below it. The same rule as in the terminal version |
 | Ollama disappears, or reports an error | Nothing is lost, because nothing was saved yet. The page says what is wrong. The worker tries again after 10 seconds, or at once after "Try again". The message goes away with the first request that works |
 | The topic is deleted or its notes are replaced meanwhile | The finished question finds its fact gone and is dropped |
 | The student opens another part meanwhile | The question is finished and saved for later. Then the new part comes first |
