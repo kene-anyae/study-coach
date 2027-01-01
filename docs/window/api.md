@@ -203,8 +203,11 @@ The part that was opened last. The page sends this every half second while `wait
     ],
     "missed": [
       {"question": "What does the enzyme rubisco do?",
+       "given": "It splits water.",
+       "why": "Rubisco does not split water. It joins carbon dioxide to RuBP.",
        "answer": "It joins carbon dioxide to RuBP.",
-       "sentence": "The enzyme rubisco joins carbon dioxide to a sugar called RuBP."}
+       "sentence": "The enzyme rubisco joins carbon dioxide to a sugar called RuBP.",
+       "same_text": false}
     ],
     "practice": false,
     "size": 10,
@@ -220,6 +223,12 @@ The part that was opened last. The page sends this every half second while `wait
 | `missed` | The wrong answers of the last round or review, if the part is not mastered. Otherwise empty |
 | `practice` | Offer a practice: it is on in the settings, and `missed` is empty |
 | `size`, `needed` | What the next round will have |
+
+| Field of `missed` | Meaning |
+|---|---|
+| `given` | What the student has answered: the text of the picked option, or the student's own text. null after "I don't know" |
+| `why` | Why that was not right: the reason of the picked option, or what the model wrote about a typed answer. null after "I don't know", and when the student has changed the grade |
+| `answer`, `sentence`, `same_text` | As in a question |
 
 **`question`**: the part has an open run.
 
@@ -249,6 +258,7 @@ The part that was opened last. The page sends this every half second while `wait
       "right_option": 2,
       "answer": "five",
       "sentence": "RuBP has five carbon atoms.",
+      "same_text": false,
       "reason": "This is the number of carbon dioxide molecules for one glucose.",
       "feedback": null
     }
@@ -274,6 +284,7 @@ The part that was opened last. The page sends this every half second while `wait
 | `correct` | null | null | true or false |
 | `right_option` | null | null | 0 to 3 for a choice |
 | `answer`, `sentence` | null | null | The right answer, and the fact from the notes |
+| `same_text` | null | null | true if these two are the same text, see [design.md](design.md#the-same-text-twice). The page then shows it once |
 | `reason` | null | null | For a choice: why the picked option is wrong. null if it is right, or after "I don't know" |
 | `feedback` | null | null | For a typed answer: what the model wrote. null after "I don't know", and when the student has changed the grade |
 
@@ -295,15 +306,17 @@ So the page never knows the right answer before the student has answered. A choi
     "passed": true,
     "comes_back_in": 3,
     "missed": [
-      {"question": "What is the product of the Calvin cycle?", "answer": "G3P",
-       "sentence": "The cycle's product is a small sugar called G3P."}
+      {"question": "What is the product of the Calvin cycle?",
+       "given": "glucose", "why": "Glucose is made later, from two of these sugars.",
+       "answer": "G3P", "sentence": "The cycle's product is a small sugar called G3P.",
+       "same_text": false}
     ],
     "next_part": {"id": 3, "name": "Why it matters"}
   }
 }
 ```
 
-`needed` is 3 for a review. `comes_back_in` is null if `passed` is false or reviews are off. `next_part` is the next part of the same topic by the rule in [design.md](design.md#the-rules-of-a-run), or null.
+`needed` is 3 for a review. `missed` is the same list as in `notes`. The result shows only the questions with their right answers, and "What went wrong" all of it. `comes_back_in` is null if `passed` is false or reviews are off. `next_part` is the next part of the same topic by the rule in [design.md](design.md#the-rules-of-a-run), or null.
 
 ### POST api/open
 

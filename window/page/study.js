@@ -63,7 +63,7 @@ function notesHtml({ part, notes }) {
   return `
     <div class="run-head">${STOP}</div>
     ${cardHtml(part, nameHtml(part.topic), 1, `
-      ${isAgain ? `<h2>What went wrong</h2>${missedHtml(missed)}` : ""}
+      ${isAgain ? `<h2>What went wrong</h2>${missedHtml(missed, true)}` : ""}
       <h2>Your notes</h2>
       ${blocksHtml(blocks)}
       <div class="row">
@@ -90,13 +90,23 @@ function blocksHtml(blocks) {
   return isInList ? `${html}</ul>` : html;
 }
 
-function missedHtml(missed) {
-  const rows = missed.map(({ question, answer, sentence }) => `
-    <li>
-      <p dir="auto">${esc(question)}</p>
-      <p dir="auto"><mark>${esc(answer)}</mark></p>
-      <p class="soft" dir="auto">${esc(sentence)}</p>
-    </li>`);
+/** The questions with a wrong answer. `isExplained`: also what the student has answered, and why
+ * that was not right. */
+function missedHtml(missed, isExplained = false) {
+  const rows = missed.map(({
+    question, given, why, answer, sentence, same_text: isSameText,
+  }) => {
+    const right = `<mark dir="auto">${esc(isSameText ? sentence : answer)}</mark>`;
+    return `
+      <li>
+        <p dir="auto">${esc(question)}</p>
+        ${isExplained && given !== null ? `
+          <p class="given"><b>Your answer:</b> <bdi>${esc(given)}</bdi></p>
+          ${why === null ? "" : `<p class="small" dir="auto">${esc(why)}</p>`}
+          <p><b>Right answer:</b> ${right}</p>` : `<p dir="auto">${right}</p>`}
+        ${isSameText ? "" : `<p class="soft" dir="auto">${esc(sentence)}</p>`}
+      </li>`;
+  });
   return `<ul class="missed">${rows.join("")}</ul>`;
 }
 
@@ -135,9 +145,10 @@ function choiceHtml(question, run) {
   const options = question.options.map((_, number) => `<li>${optionHtml(question, number)}</li>`);
   const list = `<ul class="options">${options.join("")}</ul>`;
   if (question.state === "open") return `${list}<div class="row">${dontKnowButton(question)}</div>`;
+  const proof = question.dont_know ? verdictHtml(question) : proofHtml(question);
   return `
     ${list}
-    ${question.dont_know ? verdictHtml(question) : proofHtml(question)}
+    ${question.same_text ? "" : proof}
     <div class="row">
       ${nextButton(question, run)}
       <button id="misclick" class="link" data-do="undo" data-question="${question.id}">That was a
@@ -157,7 +168,9 @@ function optionHtml(question, number) {
   if (number === question.right_option) {
     return `
       <div class="option right">
-        <span class="letter" role="img" aria-label="Right">✓</span>${text}
+        <span class="letter" role="img" aria-label="Right">✓</span>${question.same_text
+          ? `<span dir="auto"><b>${option}</b><small>From your notes</small></span>`
+          : text}
       </div>`;
   }
   if (number === question.picked) {
@@ -196,10 +209,13 @@ function typedHtml(question, run) {
 /** The grade of a typed answer, or the answer for somebody who does not know it. */
 function verdictHtml(question) {
   const title = question.correct ? "Correct" : "Not correct";
+  const answer = question.correct || question.same_text
+    ? ""
+    : `<p dir="auto"><b>${esc(question.answer)}</b></p>`;
   return `
     <div class="verdict ${question.correct ? "right" : ""}">
       <h3>${question.dont_know ? "Here is the answer" : title}</h3>
-      ${question.correct ? "" : `<p dir="auto"><b>${esc(question.answer)}</b></p>`}
+      ${answer}
       ${proofHtml(question)}
       ${question.feedback ? `<p class="small" dir="auto">${esc(question.feedback)}</p>` : ""}
     </div>`;

@@ -677,13 +677,14 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Where | Here |
 |---|---|
 | Before a round | Title "Your notes" and the blocks of the part, instead of "The short version". `item` blocks become a list, `text` a paragraph, `heading` an `h3`, `table` and `code` a `pre` that scrolls sideways |
-| After a round that was not enough | The same page, with "What went wrong" and the missed questions above the notes, and no practice |
+| After a round that was not enough | The same page, with "What went wrong" and the missed questions above the notes, and no practice. Each one has what the student answered and why that was not right, then the right answer. After "I don't know", and in the result, there is only the right answer |
 | After a choice | The right option is marked, and the option that was picked has its reason in small text. Below the options: "From your notes" and the sentence. The other two options get no reason |
 | After a typed answer | The grade, the right answer if it was wrong, "From your notes" and the sentence, then the model's explanation in small text |
 | The name of the part | At the top left of the card, as in the mockup. It is the `h1` of the notes, the question and the result |
 | Before a round | The button says "Start a fresh round" only after a round that was not enough |
 | Question, with nothing open | "No question open" as in the mockup. "Go on" leads to the first part with a review today, otherwise to the next part of the topic that was used last |
 | "I don't know" | "Here is the answer", the right answer and the sentence. For a choice, "That was a misclick" works. For a typed question there is no button to change the grade |
+| The right answer is the sentence from the notes | It is shown once, see [The same text twice](#the-same-text-twice) |
 | A question is not ready | The moving line, and "The coach is writing your question. The first one can take a minute." |
 | A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10" |
 | Card of a topic | At the bottom a link "Delete this topic" |
@@ -711,6 +712,18 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 **An older page.** Before a part is opened, the page asks for Home, because the day or the topics can have changed. After `not_now` and `not_found` it shows what is there now, without a message. What the student has typed stays in the page until the window is closed, also after a look at another screen.
 
 **Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. In the same way, a reply about a run never brings the Question screen back if the student has left it. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
+
+### The same text twice
+
+The right answer to a typed question is a sentence, and often exactly the one from the notes. Then the student would read it twice, one below the other. `is_same_text()` in `window/facts.py` compares them. Case and punctuation do not matter. Other signs do, as in `m * a` and `m / a`, and so does a minus.
+
+| Where | What is shown if they are the same |
+|---|---|
+| After a typed answer, or "I don't know" there | Only "From your notes" and the sentence |
+| After a choice, or "I don't know" there | The right option is marked and says "From your notes" in small text. Nothing is repeated below the options |
+| In the result and in "What went wrong" | The sentence, marked like an answer |
+
+What the coach wrote about an answer always stays, also if it says the same once more.
 
 ### Colors
 

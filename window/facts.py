@@ -1,4 +1,4 @@
-"""Cuts the notes of a part into blocks, and finds the facts that can be asked about."""
+"""Cuts the notes of a part into blocks, finds its facts, and compares answers with them."""
 
 import re
 from dataclasses import replace
@@ -24,6 +24,12 @@ QUOTE_SIGNS = re.compile(r"^ {0,3}>[> \t]*(\[!\w+\][+-]?[ \t]*)?")
 # "J. Smith" do not end a sentence, and neither does a year that starts one: "1914. The war begins."
 SENTENCE_END = re.compile(
     r"(?<=[.!?])(?<![.\s]\w\.)(?<!^ \d{4}\.)(?<![.!?] \d{4}\.)\s+(?=[\"'(\[]?[A-Z0-9])"
+)
+
+# The words of a text, and the signs that change what it says: "+", "/", "%", and a "-" before a
+# word. The signs that are left out are punctuation, or make a word bold in the notes.
+WORDS_AND_SIGNS = re.compile(
+    r"""\w+|(?<!\w)-(?=\w)|[^\w\s.,;:!?…¿¡،؛؟。，、"'`“”„‚‘’«»()\[\]{}*\u2013\u2014-]"""
 )
 
 
@@ -181,3 +187,11 @@ def can_be_asked(fact: str) -> bool:
     """Say whether this is a statement, and neither too short nor too long."""
     is_statement = not fact.rstrip("*_").endswith(("?", ":"))  # "**Causes:**" ends with ":" too
     return is_statement and len(fact.split()) >= MIN_WORDS and len(fact) <= MAX_FACT_LENGTH
+
+
+def is_same_text(answer: str, fact: str) -> bool:
+    """Say whether both have the same words in the same order. Case and punctuation do not matter."""
+    answer_words, fact_words = [
+        WORDS_AND_SIGNS.findall(text.casefold()) for text in (answer, fact)
+    ]
+    return answer_words == fact_words

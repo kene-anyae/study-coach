@@ -695,6 +695,9 @@ textarea:focus {
   padding-top: 14px;
   border-top: 1px solid var(--rule);
 }
+.missed .given bdi {
+  white-space: pre-wrap; /* with the lines of the student */
+}
 .missed p { /* room for the two ends of <mark>, which the browser forgets in a very long word */
   padding-inline-end: 12px;
 }
