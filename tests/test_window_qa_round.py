@@ -528,9 +528,9 @@ def test_criterion_7_nothing_is_said_twice_after_a_look_at_another_screen(open_p
     add_parts(server, kind="typed", Cells=2)
     page = open_page()
     button(page, "Start Cells").click()
+    heard = listen(page)
     button(page, "Start the round").click()
     expect(page.locator(".waiting")).to_be_visible()
-    heard = listen(page)
     assert heard() == [WRITING]
 
     sent = []
@@ -573,9 +573,9 @@ def test_criterion_7_each_problem_in_a_run_is_read_out_once(open_page, server, m
     add_parts(server)
     page = open_page()
     button(page, "Start Cells").click()
+    heard = listen(page)
     button(page, "Start the round").click()
     expect(page.locator(".waiting")).to_have_text(WRITING)
-    heard = listen(page)
     assert heard() == [WRITING]
     for reason, detail, title, text, _ in PROBLEMS:
         set_problem(server, model, reason, detail)

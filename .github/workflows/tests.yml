@@ -21,7 +21,7 @@ concurrency:
 jobs:
   tests:
     runs-on: windows-latest
-    timeout-minutes: 10 # the suite takes seconds, and the install a minute or two, so by then it is stuck
+    timeout-minutes: 20 # the tests take 6 to 7 minutes, and the install one, so by then it is stuck
     steps:
       - uses: actions/checkout@v7.0.1
         with:

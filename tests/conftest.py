@@ -1,5 +1,6 @@
 """Fixtures for the tests of the window's page."""
 
+import os
 import re
 
 import pytest
@@ -7,6 +8,10 @@ from playwright.sync_api import sync_playwright
 from window_fakes import DAY, running_server, set_theme
 
 from window import server as server_module
+
+# With SLOW_BROWSER=6, the browser has a sixth of its speed. A test that does not wait for what it
+# needs fails then, and not only now and then on GitHub.
+SLOW_BROWSER = int(os.environ.get("SLOW_BROWSER", 1))
 
 
 @pytest.fixture(scope="module")
@@ -81,6 +86,9 @@ def open_page(browser, context, server, tmp_path, expected_errors):
         # Playwright looks at the requests only while there is a route. It begins a moment after the
         # first one is set, and a test that holds a request could miss it. So there is always one.
         page.route("**/there-is-no-such-request", lambda route: route.abort())
+        if SLOW_BROWSER > 1:
+            debug = page.context.new_cdp_session(page)
+            debug.send("Emulation.setCPUThrottlingRate", {"rate": SLOW_BROWSER})
         page.goto(server.url)
         return page
 
