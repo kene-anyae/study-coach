@@ -48,6 +48,11 @@ export function noticeText(model, isStuck = false) {
   return title === null ? "" : `${title}. ${text}`;
 }
 
+/** Ollama's own words can have a number that changes each time, such as how much memory is free. */
+export function withoutNumbers(notice) {
+  return notice.replace(/\d+/g, "");
+}
+
 /**
  * Show how far the download is. These numbers are not in the HTML above, because it would be
  * replaced each second then, and a click in that moment would be lost.

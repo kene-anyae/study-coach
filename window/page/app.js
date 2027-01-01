@@ -1,7 +1,7 @@
 // The start of the page: what each button does, the keys, and the events of the window.
 
 import {
-  clearMessages, closeDialog, isSecondClick, showError, showToast, watchDialog,
+  clearError, closeDialog, isSecondClick, showError, showToast, watchDialog,
 } from "./basics.js";
 import {
   addSample, askToDelete, deleteTopic, openNotes, replaceNotes, saveNotes,
@@ -67,7 +67,7 @@ document.addEventListener("click", async (event) => {
   if (event.detail > 1) event.preventDefault(); // nor what the browser does, as with a checkbox
   const button = event.target.closest("[data-do]");
   if (!button || button.ariaDisabled === "true" || isSecondClick(event)) return;
-  clearMessages();
+  clearError();
   const isStillShown = watchDialog();
   // Off while the request runs. With `disabled` instead, the button would lose the focus.
   button.ariaDisabled = "true";

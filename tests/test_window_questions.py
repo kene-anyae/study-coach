@@ -125,6 +125,8 @@ FULL_STOPS = [  # the right answer, the wrong ones, and all of them as the stude
     ("five.", ["three.", "six.", "seven."], ["five.", "three.", "six.", "seven."]),
     ("five...", ["three", "six", "seven."], ["five...", "three", "six", "seven"]),
     (".", ["?", "!", "a comma."], [".", "?", "!", "a comma"]),
+    ("at 3 p.m.", ["at 4 p.m.", "at noon.", "the U.S."], ["at 3 p.m.", "at 4 p.m.", "at noon", "the U.S."]),
+    ("3.5.", ["4", "5", "6"], ["3.5", "4", "5", "6"]),
 ]
 
 

@@ -2,7 +2,7 @@
 
 import { esc, nameHtml, plural } from "./basics.js";
 import { when } from "./home.js";
-import { noticeHtml, noticeText } from "./model.js";
+import { noticeHtml, noticeText, withoutNumbers } from "./model.js";
 
 const RUN_NAMES = { practice: "Practice", round: "Question", review: "Review" };
 
@@ -302,7 +302,8 @@ export function placeOf({ stage, part, run }) {
 export function stepOf(study) {
   const question = study.run?.question;
   return [
-    placeOf(study), waitingText(study), question?.id, question?.state, question?.correct,
+    placeOf(study), withoutNumbers(waitingText(study)), question?.id, question?.state,
+    question?.correct,
   ].join(" ");
 }
 

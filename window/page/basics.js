@@ -73,11 +73,9 @@ export function showError(error, isFromDialog = false) {
   }
 }
 
-/** The student does something new. So the error in the dialog and what was not read yet are old. */
-export function clearMessages() {
+/** Take away the error in the dialog, because the student tries again. */
+export function clearError() {
   dialogError.textContent = "";
-  clearTimeout(speakTimer);
-  toSpeak = [];
 }
 
 /* ---------- Impatient clicks ---------- */
@@ -108,7 +106,7 @@ let focusAfterDialog = ""; // the id of an element
 export function openDialog(html) {
   const wasOpen = dialog.open;
   dialogBody.innerHTML = html;
-  clearMessages();
+  clearError();
   if (wasOpen) {
     // A screen reader reads the title by itself only when a dialog opens.
     speak(document.getElementById("dialog-title").textContent);

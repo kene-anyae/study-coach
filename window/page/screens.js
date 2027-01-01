@@ -2,7 +2,7 @@
 
 import { esc, focusOn, showError, showToast, speak } from "./basics.js";
 import { comesBackToday, progressScreen, topicsScreen } from "./home.js";
-import { noticeHtml, noticeText, showDownload } from "./model.js";
+import { noticeHtml, noticeText, showDownload, withoutNumbers } from "./model.js";
 import { sendInOrder } from "./requests.js";
 import {
   focusOf, placeOf, shortMessage, spokenText, stepOf, studyScreen,
@@ -161,7 +161,7 @@ let lastNotice = "";
 /** Tell a screen reader what is new about the model on Topics. */
 function announceModel() {
   const notice = noticeText(state.model);
-  if (notice === lastNotice) return;
+  if (withoutNumbers(notice) === withoutNumbers(lastNotice)) return;
   speak(notice || "The coach is ready.");
   lastNotice = notice;
 }

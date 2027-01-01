@@ -642,6 +642,29 @@ def test_what_is_wrong_with_the_model_is_on_topics_and_goes_away(open_page, serv
     assert heard()[-1] == "The coach is ready."
 
 
+def test_a_number_that_changes_in_a_problem_is_not_read_again(open_page, server, model):
+    [cells] = add_parts(server)
+    start_run(server.data, MODEL, DAY, cells, "round")  # no question is written yet
+
+    def set_free_memory(gigabytes):
+        text = f"It needs more memory than is free ({gigabytes} GB)."
+        set_problem(server, model, "ollama_error", text)
+        return text
+
+    set_free_memory("3.1")
+    page = open_page()
+    heard = listen(page)
+    for screen, path, pause in [("Topics", "api/model", 1000), ("Question", "api/study", 500)]:
+        button(page, screen).click()
+        ask_again(page, path, pause)
+        heard()
+        for gigabytes in ["2.9", "3.0", "3.1"]:
+            text = set_free_memory(gigabytes)
+            ask_again(page, path, pause)
+            expect(notice(page)).to_contain_text(text)
+        assert heard() == [], screen
+
+
 def test_ollama_disappears_in_the_middle_of_a_round(open_page, server, model):
     [cells] = add_parts(server, kind="mix", size=5)
     go_to(server, cells, position=2, right=2)
@@ -754,7 +777,9 @@ def test_a_slow_program_is_asked_only_once_at_a_time(open_page, server, expected
         route.abort()
 
     page.route("**/api/study", lose_reply)
-    while len(expected_errors) < 3:
+    for _ in range(50):
+        if len(expected_errors) >= 3:
+            break
         page.clock.run_for(500)
         let_the_page_work(page)
         words += heard()
@@ -1133,6 +1158,7 @@ def test_the_next_button_comes_into_view_in_a_small_window(open_page, server):
     go_to(server, cells, position=0)
     page = open_page(width=380, height=480)
     button(page, "Continue with Cells").click()
+    expect(question(page)).to_be_focused()
     assert main(page).evaluate("main => main.scrollTop") == 0
     option(page, "wrong 1").click()
     expect(button(page, "Next question")).to_be_in_viewport(ratio=1)

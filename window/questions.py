@@ -156,9 +156,12 @@ def make_ends_alike(options: list[dict]) -> None:
     """Remove the full stop at the end of an option, unless all of them have one.
 
     The model sometimes gives one only to the right answer, or only to the wrong ones. "..." stays,
-    and so does an option that is nothing but a full stop.
+    and so do abbreviations like "p.m." and an option that is nothing but a full stop.
     """
-    with_stop = [option for option in options if re.search(r"[^.]\.$", option["text"])]
+    with_stop = [
+        option for option in options
+        if re.search(r"[^.]\.$", option["text"]) and not re.search(r"\.[a-zA-Z]\.$", option["text"])
+    ]
     if len(with_stop) < len(options):
         for option in with_stop:
             option["text"] = option["text"][:-1].rstrip()
