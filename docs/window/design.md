@@ -711,6 +711,8 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 
 **An older page.** Before a part is opened, the page asks for Home, because the day or the topics can have changed. After `not_now` and `not_found` it shows what is there now, without a message. What the student has typed stays in the page until the window is closed, also after a look at another screen.
 
+**Short messages** belong to what was on the screen when they came. If the student goes to another screen, or to another place on the Question screen, they are gone and cover nothing there. One that comes with the new screen stays, such as "Saved. ..." after "Stop".
+
 **Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. In the same way, a reply about a run never brings the Question screen back if the student has left it. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
 
 ### The same text twice

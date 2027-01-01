@@ -640,6 +640,41 @@ def test_a_round_with_the_keyboard_alone_and_what_is_read_out(open_page, server)
     page.keyboard.press("Enter")
     expect(button(page, "Back to topics")).to_be_focused()
     assert heard() == ["2 of 2. Mastered. It comes back in 3 days, with 4 questions."]
+def test_a_short_message_does_not_come_along_to_the_next_question(open_page, server):
+    """But one that belongs to the new place stays."""
+    add_parts(server, size=5, practice=True, Cells=5)
+    server.worker.start()
+    page = open_page()
+    button(page, "Start Cells").click()
+    button(page, "Practice first").click()
+    for number in range(1, 5):
+        expect(place(page)).to_have_text(f"Practice {number} of 4, does not count")
+        give_answer(page)
+        last = number == 4
+        page.clock.run_for(10_000)
+        expect(toast(page)).to_be_hidden()
+        button(page, "Start the round" if last else "Next question").click()
+    wait_for(page, question(page))
+    expect(toast(page)).to_have_text("Now it counts.")
+    assert toast(page).is_visible()
+
+    give_answer(page)
+    button(page, "That was a misclick").click()
+    expect(toast(page)).to_have_text("Taken back. Answer again.")
+    assert toast(page).is_visible()
+    option(page, "right").click()
+    expect(button(page, "Next question")).to_be_visible()
+    button(page, "Next question").click()
+    expect(place(page)).to_have_text("Question 2 of 5")
+    # Not expect(...).to_be_hidden(), because it waits until the message goes away by itself.
+    assert toast(page).is_hidden()
+
+    button(page, "Stop").click()
+    expect(page.locator("h1")).to_have_text("What do you want to study?")
+    expect(toast(page)).to_have_text("Saved. The Question tab goes on right here.")
+    assert toast(page).is_visible()
+    button(page, "Question").click()
+    assert toast(page).is_hidden()
 
 
 def test_waiting_is_read_out_once_while_the_program_still_looks_for_the_model(open_page, server):

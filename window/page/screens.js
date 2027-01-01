@@ -1,6 +1,6 @@
 // What is on the screen now, and the last replies of the program.
 
-import { esc, focusOn, showError, showToast, speak } from "./basics.js";
+import { esc, focusOn, hideToast, showError, showToast, speak } from "./basics.js";
 import { comesBackToday, progressScreen, topicsScreen } from "./home.js";
 import { noticeHtml, noticeText, showDownload, withoutNumbers } from "./model.js";
 import { sendInOrder } from "./requests.js";
@@ -112,6 +112,7 @@ export function showScreen(screen) {
   // The student has seen the result, and the next time the screen goes on with what comes then.
   const isLeaving = state.screen === "study" && screen !== "study";
   if (isLeaving && state.study?.stage === "result") state.study = null;
+  if (state.screen !== screen) hideToast(); // before draw(), which can bring a new one
 
   state.screen = screen;
   shownStep = "";
@@ -198,6 +199,7 @@ function drawStudy() {
   const isOpened = shownStep === "";
   shownStep = step;
   if (isNewPlace) scrollToTop();
+  if (isNewPlace && !isOpened) hideToast(); // showScreen() has done it before the screen was opened
   if (isFocusHere && focusOf(now) !== null) {
     focusOn(focusOf(now));
     // The button below a long answer can be out of view.

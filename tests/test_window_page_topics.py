@@ -23,7 +23,7 @@ from window_fakes import (
     type_notes,
 )
 
-from window.topics import save_notes, save_settings
+from window.topics import delete_topic, save_notes, save_settings
 
 SAMPLE = (Path(__file__).parent.parent / "notes" / "sample.md").read_text(encoding="utf-8")
 ALL_TABLES = ("topics", "parts", "facts", "rounds", "questions", "settings")
@@ -614,6 +614,25 @@ def test_a_part_opens_the_question_screen(open_page, server):
     expect(title(page)).to_have_text("Cells")
     expect(page.locator("nav [aria-current=page]")).to_have_text("Question")
     expect(button(page, "Practice first")).to_be_focused()
+
+
+def test_a_short_message_does_not_come_along_to_another_screen(open_page, server):
+    page = open_page()
+    toast = page.locator("#toast")
+    for screen, heading in [("Progress", "0 of 3 parts mastered"), ("Question", "No question open")]:
+        button(page, "Topics").click()
+        button(page, "Try it with sample notes").click()
+        expect(toast).to_be_visible()
+        button(page, "Topics").click()  # it is there already, so nothing changes
+        assert toast.is_visible()
+        button(page, screen).click()
+        # Not expect(...).to_be_hidden(), because it waits until the message goes away by itself.
+        assert toast.is_hidden()
+        expect(title(page)).to_have_text(heading)
+        page.evaluate("async () => (await fetch('api/home')).text()")
+        delete_topic(server.data, MODEL, DAY, read(server.data, "SELECT max(id) FROM topics")[0][0])
+        page.reload()
+        page.clock.run_for(500)  # otherwise, the next click is the second one of a double click
 
 
 # Settings
