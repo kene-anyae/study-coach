@@ -628,7 +628,7 @@ Who could reach the server? Every program and every web page on this computer ca
 | The path starts with the secret: `/<secret>/...`, compared with `secrets.compare_digest` | Everybody who does not know the 43 random characters | 404 |
 | The body has at most 4,000,000 bytes | A mistake that fills the memory | 413 |
 
-The secret is in the path, so the page needs no cookie and no extra code: its own links are relative. It is never in a command line, a file or a log, and changes at each start.
+The secret is in the path, so the page needs no cookie and no extra code: its own links are relative. It is never in a command line or in our log, and changes at each start. WebView2 keeps the address in its history, in the same folder as the data. It is useless after the program has ended.
 
 Every reply has these headers:
 
@@ -871,6 +871,7 @@ All questions were read by one person. Another reader may judge a few of them di
 - **Large text and screens** with more than 100 % scaling were not tried.
 - **GitHub's computers** have Edge. Whether the real window opens there is not known. If not, that one test is skipped there with its reason, and stays a test by hand.
 - **Privacy of WebView2** was watched for 25 seconds, and only TCP connections were seen.
+- **If WebView2 cannot start**, for example because its folder is damaged, the window stays empty and there is no message of ours.
 - **Without WebView2**, pywebview falls back to the old Internet Explorer, where the page does not work. Windows 11 always has WebView2, so this is not handled.
 - **pywebview is a package with few maintainers.** Only `__main__.py` and `native.py` know it. Edge with `--app=` would be the way out.
 
