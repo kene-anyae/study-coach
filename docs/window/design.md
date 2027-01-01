@@ -90,6 +90,8 @@ tests/
 
 The new tests stay directly in `tests`, because pytest needs different file names there. `pytest -k window` runs only them.
 
+The package needs three more: `tools/build_package.py` builds and checks it, `tools/start_package.py` is its start, and `tools/licenses` has the license texts that do not come along by themselves.
+
 `coach/` changes in two files, see [Changes in the terminal version](#changes-in-the-terminal-version).
 
 ## Start and end
@@ -799,14 +801,17 @@ Four things to know:
 
 ## The package
 
-The last ticket. It is built and tried, but not released.
+It is built and tried, but not released. How to build it, what is in it and all measurements are in [package.md](package.md).
 
 ```powershell
-.venv\Scripts\python -m pip install pyinstaller==6.22.3
-.venv\Scripts\pyinstaller --noconfirm --windowed --onedir --name "Study Coach" --icon window/page/coach.ico --add-data "window/page;window/page" --add-data "notes/sample.md;notes" --paths . window/__main__.py
+.venv\Scripts\python -m tools.build_package
 ```
 
-PyInstaller is not in `requirements.txt`, because nobody needs it for the program or the tests.
+`tools/build_package.py` starts PyInstaller, adds the files below, checks the result and makes the ZIP. PyInstaller has its own `requirements-package.txt`, because nobody needs it for the program or the tests.
+
+**Another start.** `window/__main__.py` cannot be the start of the package itself. PyInstaller would put it beside the folder `window`, where it does not find its icon, and `errors.log` would miss its lines. So `tools/start_package.py` starts it in the same way as `python -m window`. Before that, it compares all files with the list `files.json` of the build. If a virus scanner has taken one away, the page could stay empty, or the worker could fail again and again without a message.
+
+**The licenses** ask for their texts to come along. The build finds the package of every module in the program and copies its license texts. Python and pywebview also bring files of others without their licenses, such as OpenSSL. Those texts are in `tools/licenses`.
 
 **One more file is needed**, next to `Study Coach.exe` and named `Study Coach.exe.config`:
 
@@ -817,9 +822,9 @@ PyInstaller is not in `requirements.txt`, because nobody needs it for the progra
 
 Windows marks every file from a downloaded ZIP as "from the internet", and .NET then refuses to load the files of the window. In a trial with this mark, the program stopped at the start with an error. With the file it started. On the computer where it is built, the mistake cannot be seen, so this needs its own test: set the mark (`Zone.Identifier` with `ZoneId=3`) on a copy, and start that.
 
-Measured with a small program that has the same packages: a folder of 41 MB, a ZIP of 23 MB, the window after 0.9 to 1.4 seconds. Ollama and the model come on top, with their own downloads.
+Measured with the real package: a folder of 42 MB, a ZIP of 23 MB. The window is there after 1.1 to 2 seconds and its picture after 2.4 to 3.3, and the very first time after 5.5. The version with Python is not faster on the same computer. Ollama and the model come on top, with their own downloads.
 
-**What a stranger will see:** the program has no paid signature, so Windows warns at the first start ("Windows protected your PC", then "More info" and "Run anyway"). If Smart App Control is on, which is possible on a new Windows 11, Windows blocks it completely and there is no such button. Only a signature would help. This belongs to the decision about a release.
+**What a stranger will see:** the program has no paid signature, so Windows warns at the first start: "Windows protected your PC", with the button "Don't run". "Run anyway" appears only after a click on "More info". If Smart App Control is on, which is possible on a new Windows 11, Windows blocks it completely and there is no such button. Only a signature would help. This belongs to the decision about a release.
 
 ## Where each requirement is
 
