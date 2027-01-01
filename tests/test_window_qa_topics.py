@@ -76,14 +76,15 @@ def count_colors(page, x, y, width, height):
 # double click, also if the first one has changed the page in the meantime.
 
 
-@pytest.mark.parametrize("name", ["Add notes", "Settings", "Delete this topic"])
-def test_a_double_click_opens_a_dialog_and_it_stays_open(open_page, server, name):
+def test_a_double_click_opens_a_dialog_and_it_stays_open(open_page, server):
     """The second click hits the place next to the new dialog."""
     add_notes(server.data, Cells=3)
     page = open_page()
-    button(page, name).dblclick()
-    let_the_page_work(page)
-    assert dialog(page).is_visible()
+    for name in ["Add notes", "Settings", "Delete this topic"]:
+        button(page, name).dblclick()
+        let_the_page_work(page)
+        assert dialog(page).is_visible(), name
+        page.keyboard.press("Escape")
 
 
 def test_a_double_click_does_not_delete_a_topic(open_page, server):
@@ -565,12 +566,13 @@ def contrast(one, two):
 # What stays in view
 
 
-@pytest.mark.parametrize("width, height", [(380, 700), (800, 700)])
-def test_add_notes_has_its_own_place_if_there_is_one_column(open_page, server, width, height):
+def test_add_notes_has_its_own_place_if_there_is_one_column(open_page, server):
     add_notes(server.data, **{f"Part{number}": 3 for number in range(3)})
-    page = open_page(width=width, height=height)
-    topic, add = page.locator(".topic"), button(page, "Add notes")
-    assert topic.bounding_box()["y"] + topic.bounding_box()["height"] <= add.bounding_box()["y"]
+    page = open_page()
+    for width in (380, 800):
+        page.set_viewport_size({"width": width, "height": 700})
+        topic, add = page.locator(".topic").bounding_box(), button(page, "Add notes").bounding_box()
+        assert topic["y"] + topic["height"] <= add["y"], width
 
 
 @pytest.mark.parametrize("width, height", [(380, 700), (1100, 800)])
@@ -595,7 +597,8 @@ def test_everything_can_be_reached_in_a_very_low_window(open_page, server):
     """The smallest window with text at 200 %. There is no room for anything that stays in view."""
     add_notes(server.data, **{f"Part{number}": 3 for number in range(5)})
     page = open_page(width=182, height=221)
-    page.emulate_media(contrast="more", reduced_motion="reduce")
+    expect(page.locator("h1")).to_be_attached()
+    assert page.evaluate("scrollY") == 0
 
     def assert_each_button_can_be_seen(place):
         """Scroll to it. Then nothing else is where its middle is."""
@@ -620,13 +623,18 @@ def test_everything_can_be_reached_in_a_very_low_window(open_page, server):
     assert not {"sticky", "fixed"} & set(positions)
 
 
-@pytest.mark.parametrize("width, height", [(1100, 800), (380, 700), (364, 441)])
-def test_the_buttons_of_the_dialog_stay_in_view(open_page, width, height):
-    page = open_page(width=width, height=height)
+def test_the_buttons_of_the_dialog_stay_in_view(open_page):
+    page = open_page()
     button(page, "Add my notes").click()
     type_notes(page, make_notes(**{f"Part{number}": 3 for number in range(20)}))
+    expect(button(page, "Add this topic")).to_be_enabled()
+    for width, height in [(1100, 800), (380, 700), (364, 441)]:
+        page.set_viewport_size({"width": width, "height": height})
+        assert_the_buttons_of_the_dialog_are_in_view(page)
+
+
+def assert_the_buttons_of_the_dialog_are_in_view(page):
     add = button(page, "Add this topic")
-    expect(add).to_be_enabled()
     expect(add).to_be_in_viewport(ratio=1)
     expect(button(page, "Close")).to_be_in_viewport(ratio=1)
 

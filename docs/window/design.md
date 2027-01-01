@@ -659,7 +659,7 @@ What this does not stop: another program of the same Windows user can read `stud
 
 ## The page
 
-The mockup is right for everything that is not listed here. Plain HTML, CSS and JavaScript, no build step. `theme.js` and `app.js` are loaded with `type="module"`.
+The mockup is right for everything that is not listed here. Plain HTML, CSS and JavaScript, no build step. `index.html` loads only `app.js`, with `type="module"`. The other modules are imported from there.
 
 ### What is different from the mockup
 
@@ -676,7 +676,8 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Card of a topic | At the bottom a link "Delete this topic" |
 | First start | The second point says "Read the part once, then answer one question at a time." |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
-| Long lists | The main button of a topic and "Add notes" stay in view |
+| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. With two columns, "Add notes" stays in view too. With one column it stands below the topics |
+| Adding notes | "Close" stands next to "Add this topic", as in the two questions below. The buttons at the end of a dialog stay in view |
 | Sample notes | The button loads `notes/sample.md` and saves it like any other notes |
 | Gone | The note about the mockup, "Jump to a screen", the fonts from Google |
 
@@ -687,9 +688,11 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Replace | Replace the notes for "Photosynthesis"? | Parts with the same name keep their progress. *If parts are gone:* These parts are not in the new notes. They are removed together with their progress: Calvin cycle. *If a run starts again:* An open round starts again, because its notes have changed: Light reactions. | Replace the notes, Cancel |
 | Delete | Delete "Photosynthesis"? | Its notes, questions and progress are removed from this computer. Your own file is not touched. | Delete this topic, Keep it |
 
-**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` Notes that were not saved are still in the field when the dialog is opened again.
+**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` Notes that were not saved are still in the field when the dialog is opened again. "Add this topic" works only while the dialog shows what was found in exactly the text that is in the field. If the check itself fails, for example because the disk is full, the button works too.
 
 **The order of requests.** Everything that changes or returns what is saved is sent one after the other. So the last click is the one that is saved, and an older reply never replaces a newer one. `notes/read` and `notes/check` can take longer and change nothing. They are sent at once, and only the reply to the newest one is shown.
+
+**Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
 
 ### Colors
 
@@ -717,7 +720,8 @@ The picture is drawn on a canvas in pieces of 10 milliseconds, at the start, aft
 | Buttons | At least 44 px high, the main one 50 px. Corners 12 px, cards 16 px |
 | Width | 1080 px for Topics and Progress, 760 px for a question |
 | From 900 px | Topics and Progress have two columns |
-| Below 760 px | One column, and the navigation moves to the bottom |
+| Below 760 px | The navigation moves to the bottom |
+| Up to 400 px high | Nothing stays in view, and the whole page scrolls. The smallest window with text at 200 % has 182 x 221 px |
 
 Fonts: three files, 69 KB together, Latin letters only. They are the "latin" files that Google Fonts serves for Atkinson Hyperlegible (400, 700) and Gabarito (one file for all weights). Both have the SIL Open Font License 1.1, and its text is in the same folder. Other letters use the font of Windows.
 
@@ -737,16 +741,18 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | The last question | The main button of the result |
 | A change of the screen with the navigation | Stays on the navigation |
 | Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
+| Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
 
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
-- **Every button is off while its request runs.** The server is safe against a second click anyway.
+- **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.
+- **The second click of a double click does nothing**, for every button (`event.detail > 1`). It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.
 - **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The question is ready.`, and every short message. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
 - **Reduced motion** (`prefers-reduced-motion`): the moving line stands still, and nothing scrolls smoothly.
-- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color.
+- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`.
 
 ## Tests
 
-No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about a minute.
+No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about two minutes. More than half of it are the tests in the browser.
 
 | What | How |
 |---|---|
@@ -762,13 +768,14 @@ No test needs Ollama, a model or the internet. All of the window's tests: `.venv
 
 **How the fake model gets in.** `Worker(data, make_model)` calls `make_model()` in its thread. The program passes `LocalModel`, the tests pass a function that returns their `FakeModel`. It writes numbered questions: the right option is always `right`, and a typed answer is correct if it is `right`. A test can tell it to fail, to lose the connection, to report a missing model, or to wait until the test lets it go on. There is no switch for it in the program.
 
-**Why Playwright.** It waits for the page by itself, installs on Python 3.14, and starts the Edge of Windows with `channel="msedge"`. GitHub's `windows-latest` has Edge too. One browser for the whole run and a new page for each test: 21 small tests took 7 seconds.
+**Why Playwright.** It waits for the page by itself, installs on Python 3.14, and starts the Edge of Windows with `channel="msedge"`. GitHub's `windows-latest` has Edge too. One browser for each file and a new page for each test, which takes about half a second.
 
-Three things to know:
+Four things to know:
 
 - The policy of the page forbids `page.wait_for_function()` with a text. Use `expect(...)`.
 - `serve_forever(poll_interval=0.02)` in tests. The usual value makes each test wait half a second at its end.
 - `reduced_motion="reduce"`, and no fixed waiting times.
+- The pages have the clock of Playwright. `page.clock.run_for(500)` skips a pause, for example the one after typing. One test types in real time.
 
 **The page tests, about 20:** first start and sample notes; adding notes with an error, by file and by text; replacing with a removed part; deleting; a whole round of 5 with both kinds; a round that is not enough, then the notes with what went wrong; misclick; changing a grade; "I don't know"; a practice that goes over into a round; a review that is due; stop and go on; a double click on an option, on "Start the round" and on "Next question"; only the keyboard; focus after each step; a question that is not ready; Ollama missing, then found; the download with progress and stop; notes that contain `<img src=x onerror=...>`; each theme with the colors above; 380 pixels wide without sideways scrolling.
 

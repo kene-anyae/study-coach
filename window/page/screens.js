@@ -38,7 +38,7 @@ function chosenTopic() {
 /** Send a request that is answered with Home, and show the reply. */
 export async function updateHome(path, body) {
   state.home = await sendInOrder(path, body);
-  draw();
+  showInMain(SCREENS[state.screen]());
 }
 
 export function showScreen(screen) {
@@ -47,13 +47,10 @@ export function showScreen(screen) {
     if (tab.dataset.screen === screen) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
-  draw();
+  if (state.home === null) return; // at the start, the topics have not arrived yet
+  showInMain(SCREENS[screen]());
   main.scrollTop = 0;
   main.scrollIntoView(); // in a very low window, the whole page scrolls and not only `main`
-}
-
-function draw() {
-  if (state.home !== null) showInMain(SCREENS[state.screen]());
 }
 
 let drawn = "";
