@@ -95,7 +95,10 @@ document.addEventListener("keydown", (event) => {
   if (repeat || event.ctrlKey || event.altKey || event.metaKey) return;
   if (document.querySelector("dialog[open]")) return;
   const number = Math.max("1234".indexOf(key), "abcd".indexOf(key.toLowerCase()));
-  document.getElementById(`option-${number}`)?.click(); // only there while there is no answer yet
+  const option = document.getElementById(`option-${number}`);
+  if (!option) return; // there is no choice, or it has an answer already
+  option.focus({ preventScroll: true }); // so it goes on to "Next question", as after a click
+  option.click();
 });
 
 /* ---------- The window ---------- */

@@ -119,6 +119,24 @@ def test_the_right_option_can_stand_in_every_place():
     assert places == {0, 1, 2, 3}
 
 
+FULL_STOPS = [  # the right answer, the wrong ones, and all of them as the student sees them
+    ("five.", ["three", "six", "seven"], ["five", "three", "six", "seven"]),
+    ("five", ["three.", "six .", "seven"], ["five", "three", "six", "seven"]),
+    ("five.", ["three.", "six.", "seven."], ["five.", "three.", "six.", "seven."]),
+    ("five...", ["three", "six", "seven."], ["five...", "three", "six", "seven"]),
+    (".", ["?", "!", "a comma."], [".", "?", "!", "a comma"]),
+]
+
+
+@pytest.mark.parametrize("right, wrong, expected", FULL_STOPS)
+def test_a_full_stop_does_not_give_the_answer_away(right, wrong, expected):
+    wrong_answers = [{"text": text, "why_wrong": "No."} for text in wrong]
+    draft = read_choice(right_answer=right, wrong_answers=wrong_answers)
+    assert sorted(option["text"] for option in draft.options) == sorted(expected)
+    assert draft.answer == expected[0]
+    assert {option["text"]: option["why"] for option in draft.options}[draft.answer] is None
+
+
 def test_texts_are_cleaned():
     draft = read_choice(
         question="\u0007 How many? \n",

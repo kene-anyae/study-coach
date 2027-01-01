@@ -13,7 +13,10 @@ const spoken = document.getElementById("spoken");
 
 const SIGNS = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
-/** Every text from the notes, the model or the student goes through here before it becomes HTML. */
+/**
+ * Every text from the notes, the model or the student goes through here before it becomes HTML. Its
+ * element has dir="auto", so an Arabic text begins at the right and ends with its full stop.
+ */
 export function esc(text) {
   return text.replace(/[&<>"']/g, (sign) => SIGNS[sign]);
 }
@@ -30,26 +33,31 @@ export function plural(count, word) {
 /* ---------- Short messages ---------- */
 
 let speakTimer;
+let toSpeak = [];
 
-/** Let a screen reader read a text. It also reads the same text again. */
+/**
+ * Let a screen reader read a text. It also reads the same text again. Texts that come in the same
+ * moment are read one after the other.
+ */
 export function speak(text) {
+  toSpeak.push(text);
   clearTimeout(speakTimer);
   // A moment later. The element may have just moved into the dialog or out of it, and then a
   // screen reader does not know it yet.
-  speakTimer = setTimeout(() => spoken.replaceChildren(text), 100);
+  speakTimer = setTimeout(() => {
+    spoken.replaceChildren(toSpeak.join(" "));
+    toSpeak = [];
+  }, 100);
 }
 
 let toastTimer;
 
-/**
- * Show a short message at the bottom. A longer one stays longer. A screen reader can say more,
- * because a second speak() would replace the first one.
- */
-export function showToast(text, spokenText = text) {
+/** Show a short message at the bottom. A longer one stays longer. */
+export function showToast(text) {
   toast.textContent = text;
   toast.hidePopover(); // what is shown last lies above everything else
   toast.showPopover();
-  speak(spokenText);
+  speak(text);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.hidePopover(), Math.max(3600, text.length * 80));
 }

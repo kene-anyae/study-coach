@@ -97,9 +97,25 @@ def notice(page):
 
 
 def ask_again(page, path="api/study", pause=500):
-    """Skip the pause until the page asks the program again."""
-    with page.expect_response(f"**/{path}"):
-        page.clock.run_for(pause)
+    """Skip the pause until the page asks the program again, and wait until it has the reply.
+
+    The clock of the page also runs by itself. So on a busy computer the page has asked already, and
+    if nothing is missing any more, it never asks again. Waiting for its next request would be wrong.
+    """
+    wait_for_replies(page, path)  # to what the page has asked by itself
+    page.clock.run_for(pause)
+    wait_for_replies(page, path)
+
+
+def wait_for_replies(page, path="api/study"):
+    """Send a request like the page does. It sends them in order, so ours gets the last reply."""
+    page.evaluate(
+        """async (path) => {
+            const { sendInOrder } = await import(new URL("requests.js", location.href).href);
+            await sendInOrder(path);
+        }""",
+        path,
+    )
     let_the_page_work(page)
 
 
@@ -509,8 +525,27 @@ def test_a_round_with_the_keyboard_alone_and_what_is_read_out(open_page, server)
     assert heard() == ["2 of 2. Mastered. It comes back in 3 days, with 4 questions."]
 
 
+def test_waiting_is_read_out_once_while_the_program_still_looks_for_the_model(open_page, server):
+    add_parts(server)
+    server.worker._show("checking")
+    page = open_page()
+    button(page, "Start Cells").click()
+    heard = listen(page)
+    button(page, "Start the round").click()
+    expect(page.locator(".waiting")).to_have_text(WRITING)
+    words = heard()
+    server.worker._show("ready")
+    for _ in range(2):
+        ask_again(page)
+        words += heard()
+    assert words == [WRITING]
+
+
 def test_the_focus_stays_outside_of_the_question(open_page, server):
-    """A question that is ready does not take the focus away from the navigation or a dialog."""
+    """A question that is ready does not take the focus away from the navigation or a dialog.
+
+    But an answer with a key does, so Enter goes on.
+    """
     add_parts(server, size=5)
     page = open_page()
     button(page, "Start Cells").click()
@@ -521,8 +556,9 @@ def test_the_focus_stays_outside_of_the_question(open_page, server):
     expect(question(page)).to_be_visible()
     expect(button(page, "Question")).to_be_focused()
 
-    option(page, "right").click()
-    button(page, "Next question").click()
+    page.keyboard.press("1")
+    expect(button(page, "Next question")).to_be_focused()
+    page.keyboard.press("Enter")
     expect(page.locator(".waiting")).to_be_visible()
     button(page, "Settings").click()
     server.worker.step()
@@ -580,10 +616,13 @@ def test_what_is_wrong_with_the_model_is_on_topics_and_goes_away(open_page, serv
     expect(toast(page)).to_have_text("Trying again.")
     expect(button(page, "Check again")).to_be_focused()
     model.problems = {}
+    sent = []
+    page.on("request", lambda request: sent.append(request.url.removeprefix(page.url)))
     server.worker.step()
-    with page.expect_response("**/api/home"):
-        ask_again(page, "api/model", 1000)
+    ask_again(page, "api/model", 1000)
     expect(notice(page)).to_have_count(0)
+    wait_for_replies(page)
+    assert "api/home" in sent
     expect(button(page, "Start Cells")).to_be_focused()
     assert heard()[-1] == "The coach is ready."
 
@@ -600,6 +639,7 @@ def test_ollama_disappears_in_the_middle_of_a_round(open_page, server, model):
     button(page, "Next question").click()
     expect(notice(page)).to_have_count(0)
     field(page).fill("right")
+    page.clock.run_for(500)  # otherwise, this can be the second click of a double click
     button(page, "Check my answer").click()
     ask_again(page)
     expect(notice(page)).to_contain_text("Ollama is not running")
@@ -683,26 +723,32 @@ def test_a_slow_program_is_asked_only_once_at_a_time(open_page, server, expected
     button(page, "Start Cells").click()
     button(page, "Start the round").click()
     expect(page.locator(".waiting")).to_be_visible()
-    let_the_page_work(page)
-    sent = []
-    page.on("request", lambda request: sent.append(request.url.removeprefix(page.url)))
     with hold(page, "api/study") as waiting:
         page.clock.run_for(5000)
+    sent = []
+    page.on("request", lambda request: sent.append(request.url.removeprefix(page.url)))
     page.clock.run_for(5000)
-    assert sent == ["api/study"]
+    assert sent == []
     let_go(page, waiting)
 
     # Without a reply, it says so once and goes on asking.
-    page.route("**/api/study", lambda route: route.abort(), times=2)
-    for _ in range(2):
-        with page.expect_event("requestfailed"):
-            page.clock.run_for(500)
+    heard, words = listen(page), []
+
+    def lose_reply(route):
+        expected_errors.append("net::ERR_FAILED")
+        route.abort()
+
+    page.route("**/api/study", lose_reply)
+    while len(expected_errors) < 3:
+        page.clock.run_for(500)
         let_the_page_work(page)
-    expect(toast(page)).to_contain_text("Study Coach does not answer.")
+        words += heard()
+    page.unroute("**/api/study")
+    message = "Study Coach does not answer. Close the window and open it again. "
+    assert words == [message + "Your answers are saved."]
     server.worker.step()
     ask_again(page)
     expect(question(page)).to_be_visible()
-    expected_errors += ["net::ERR_FAILED"] * 2
 
 
 # Late replies, and a page that is older than the data
@@ -742,6 +788,40 @@ def test_a_late_reply_does_not_change_another_screen(open_page, server):
     button(page, "Topics").click()
     button(page, "Question").click()
     expect(page.locator("h2")).to_have_text(["What went wrong", "Your notes"])
+
+
+def test_an_old_reply_that_comes_late_does_not_replace_a_newer_one(open_page, server):
+    [cells] = add_parts(server, size=5)
+    go_to(server, cells, position=0)
+    page = open_page()
+    button(page, "Continue with Cells").click()
+    expect(question(page)).to_be_visible()
+
+    # The program has answered this one before the click, but the reply is still on its way.
+    late = []
+    page.route("**/api/study", lambda route: late.append((route, route.fetch())), times=1)
+    with page.expect_request("**/api/study"):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    option(page, "right").click()
+    page.evaluate("async () => (await fetch('api/home')).text()")
+    [(route, response)] = late
+    route.fulfill(response=response)
+    wait_for_replies(page)
+    expect(page.locator(".option.right")).to_be_visible()
+    expect(button(page, "Next question")).to_be_focused()
+
+
+def test_a_button_is_off_while_its_request_runs(open_page, server):
+    add_parts(server)
+    page = open_page()
+    button(page, "Start Cells").click()
+    start = button(page, "Start the round")
+    with hold(page, "api/start") as waiting:
+        start.click()
+    expect(start).to_be_disabled()
+    expect(start).to_be_focused()
+    let_go(page, waiting)
+    expect(page.locator(".waiting")).to_be_visible()
 
 
 def test_the_typed_text_survives_everything(open_page, server, expected_errors):
@@ -853,6 +933,23 @@ while True:
     button(page, "Done").click()
     expect(button(page, "Practice first")).to_have_count(0)
     expect(button(page, "Start the round")).to_be_visible()
+
+
+def test_an_error_after_a_new_setting_is_shown(open_page, server, expected_errors):
+    """The setting is saved, but the notes behind the dialog still have the old number."""
+    add_parts(server, size=10)
+    page = open_page()
+    button(page, "Start Cells").click()
+    expect(main(page)).to_contain_text("The round has 10 questions.")
+    button(page, "Settings").click()
+    page.route("**/api/study", lambda route: route.abort(), times=1)
+    dialog(page).locator("[value='5']").click()
+    expect(page.locator(".dialog-error")).to_contain_text("Study Coach does not answer.")
+    expect(dialog(page).locator("[value='5']")).to_be_checked()
+    dialog(page).locator("[value='15']").click()
+    expect(page.locator(".dialog-error")).to_be_hidden()
+    expect(main(page)).to_contain_text("The round has 10 questions.")
+    expected_errors.append("net::ERR_FAILED")
 
 
 # Text, contrast, and a window with little room
@@ -998,7 +1095,8 @@ def assert_everything_can_be_reached(page, stage):
                     && getComputedStyle(element).display !== "inline"
                     && element.scrollWidth > element.clientWidth + 1);
                 const floating = all.filter((element) =>
-                    ["fixed", "sticky"].includes(getComputedStyle(element).position));
+                    ["fixed", "sticky"].includes(getComputedStyle(element).position)
+                    && !(element.matches(".stays") && innerHeight > 400));
                 const covered = all.filter((element) => element.matches("button, a, textarea"))
                     .filter((element) => ["start", "end"].some((block) => {
                         element.scrollIntoView({ block });
@@ -1028,6 +1126,87 @@ def test_the_next_button_comes_into_view_in_a_small_window(open_page, server):
     assert main(page).evaluate("main => main.scrollTop") == 0  # a new question begins at the top
 
 
+def test_the_buttons_of_the_result_stay_in_view(open_page, server):
+    [cells] = add_parts(server, size=5)
+    go_to(server, cells, position=4, right=2)
+    page = open_page()
+    button(page, "Continue with Cells").click()
+    option(page, "wrong 1").click()
+    button(page, "See the result").click()
+    expect(main(page)).to_contain_text("Go over these 3")
+    strip, last = page.locator(".stays"), page.locator(".missed li").last
+    for width, height in [(1100, 800), (1100, 560), (400, 700), (380, 480)]:
+        page.set_viewport_size({"width": width, "height": height})
+        main(page).evaluate("main => { main.scrollTop = 0; }")
+        expect(button(page, "Explain and try again")).to_be_in_viewport(ratio=1)
+        assert strip.bounding_box()["height"] < height / 3, height
+        main(page).evaluate("main => { main.scrollTop = main.scrollHeight; }")
+        text = last.bounding_box()
+        assert text["y"] + text["height"] <= strip.bounding_box()["y"], height
+    page.set_viewport_size({"width": 550, "height": 380})
+    assert strip.evaluate("strip => getComputedStyle(strip).position") == "static"
+
+
+ARABIC = "يحتوي الجزيء على خمس ذرات كربون."
+
+
+def assert_arabic_is_written_from_right_to_left(page, place):
+    directions = page.evaluate(
+        """(text) => {
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            const found = [];
+            while (walker.nextNode()) {
+                const element = walker.currentNode.parentElement;
+                // What Ollama says stands in the middle of an English sentence.
+                if (!walker.currentNode.data.includes(text) || element.closest(".model-notice")) {
+                    continue;
+                }
+                found.push([getComputedStyle(element).direction, element.outerHTML]);
+            }
+            return found;
+        }""",
+        ARABIC,
+    )
+    assert directions, place
+    assert [html for direction, html in directions if direction != "rtl"] == [], place
+
+
+def test_arabic_text_has_its_full_stop_on_the_left(open_page, server, model):
+    page = open_page()
+    for stage in each_stage(page, server, model, ARABIC):
+        assert_arabic_is_written_from_right_to_left(page, stage)
+        if stage == "typed":
+            field(page).fill(ARABIC)
+            assert field(page).evaluate("field => getComputedStyle(field).direction") == "rtl"
+    for name in ["Topics", "Progress"]:
+        button(page, name).click()
+        expect(button(page, name)).to_have_attribute("aria-current", "page")
+        assert_arabic_is_written_from_right_to_left(page, name)
+    button(page, "Topics").click()
+    button(page, "Delete this topic").click()
+    expect(dialog(page)).to_be_visible()
+    assert_arabic_is_written_from_right_to_left(page, "dialog")
+
+
+def in_high_contrast(page):
+    """Use each of these two looks of Windows for one round of a loop."""
+    for colors in ("light", "dark"):
+        page.emulate_media(forced_colors="active", color_scheme=colors, reduced_motion="reduce")
+        yield colors
+
+
+def test_high_contrast_shows_the_line_while_the_coach_works(open_page, server):
+    add_parts(server)
+    page = open_page()
+    button(page, "Start Cells").click()
+    button(page, "Start the round").click()
+    line = page.locator(".waiting i")
+    expect(line).to_be_visible()
+    for colors in in_high_contrast(page):
+        box = line.bounding_box()
+        assert count_colors(page, box["x"] - 4, box["y"] + 2, 12, 4) == 2, colors
+
+
 def test_high_contrast_shows_options_results_and_the_grade(open_page, server):
     """Windows removes backgrounds and shadows. Borders and shapes have to say the same."""
     [cells] = add_parts(server, kind="mix", size=5)
@@ -1036,9 +1215,7 @@ def test_high_contrast_shows_options_results_and_the_grade(open_page, server):
     button(page, "Continue with Cells").click()
 
     def in_light_and_dark():
-        for colors in ("light", "dark"):
-            page.emulate_media(forced_colors="active", color_scheme=colors, reduced_motion="reduce")
-            yield
+        return in_high_contrast(page)
 
     def has_edge(element):
         box = element.bounding_box()

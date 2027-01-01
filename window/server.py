@@ -352,18 +352,22 @@ def study(server: CoachServer, body: bytes) -> dict:
     return get_study(server.data, server.worker.model_state(), server.worker.is_stuck())
 
 
+# After a change in a run, study() makes the reply. Only then is it clear which part is open, and so
+# whether the worker has stopped for it.
+
+
 def open_(server: CoachServer, body: bytes) -> dict:
     fields = read_fields(body, part_id=is_id)
-    reply = open_part(server.data, server.worker.model_state(), **fields)
+    open_part(server.data, server.worker.model_state(), **fields)
     server.worker.wake()
-    return reply
+    return study(server, body)
 
 
 def start(server: CoachServer, body: bytes) -> dict:
     fields = read_fields(body, part_id=is_id, type=is_text)
-    reply = start_run(server.data, server.worker.model_state(), date.today(), **fields)
+    start_run(server.data, server.worker.model_state(), date.today(), **fields)
     server.worker.wake()
-    return reply
+    return study(server, body)
 
 
 def answer(server: CoachServer, body: bytes) -> dict:
@@ -374,26 +378,29 @@ def answer(server: CoachServer, body: bytes) -> dict:
     if len(sent) != 1:
         raise RequestError("invalid")
     check_fields(fields, question_id=is_id, **sent)
-    reply = answer_question(server.data, server.worker.model_state(), **fields)
+    answer_question(server.data, server.worker.model_state(), **fields)
     server.worker.wake()
-    return reply
+    return study(server, body)
 
 
 def undo(server: CoachServer, body: bytes) -> dict:
     fields = read_fields(body, question_id=is_id)
-    return undo_answer(server.data, server.worker.model_state(), **fields)
+    undo_answer(server.data, server.worker.model_state(), **fields)
+    return study(server, body)
 
 
 def grade(server: CoachServer, body: bytes) -> dict:
     fields = read_fields(body, question_id=is_id, correct=is_yes_or_no)
-    return change_grade(server.data, server.worker.model_state(), **fields)
+    change_grade(server.data, server.worker.model_state(), **fields)
+    return study(server, body)
 
 
 def next_(server: CoachServer, body: bytes) -> dict:
     fields = read_fields(body, question_id=is_id)
     reply = next_question(server.data, server.worker.model_state(), date.today(), **fields)
     server.worker.wake()
-    return reply
+    # Only this request knows that the student is at the result now.
+    return reply if reply["stage"] == "result" else study(server, body)
 
 
 def model(server: CoachServer, body: bytes) -> dict:

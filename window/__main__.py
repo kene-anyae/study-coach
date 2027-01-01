@@ -8,6 +8,7 @@ import signal
 import threading
 from contextlib import closing, suppress
 from datetime import datetime
+from importlib.util import find_spec
 from pathlib import Path
 
 from window import native
@@ -20,6 +21,10 @@ ICON = Path(__file__).parent / "page" / "coach.ico"
 
 MAX_LOG_BYTES = 100_000
 
+# What the window imports from requirements.txt. pip installs what a package needs before the package
+# itself, so if these are there, everything is.
+PACKAGES = ["webview", "httpx", "ollama", "pydantic", "langchain_core", "langchain_ollama"]
+
 
 def main() -> None:
     """Show the window and return when it is closed."""
@@ -31,6 +36,7 @@ def main() -> None:
         if event is None:
             return  # a window is open already, and comes to the front now
         delete_long_log(folder / "errors.log")
+        check_packages()
         data = open_data(folder / "study.sqlite")
         if data is None:
             return
@@ -66,6 +72,17 @@ def delete_long_log(path: Path) -> None:
     with suppress(OSError):
         if path.stat().st_size > MAX_LOG_BYTES:
             path.unlink()
+
+
+def check_packages() -> None:
+    """Raise ModuleNotFoundError if one is missing, for example because pip was interrupted.
+
+    The worker imports most of them, when the window is open already. There, nobody would see the
+    error. They are not imported here, because that takes 1 to 2 seconds.
+    """
+    for name in PACKAGES:
+        if find_spec(name) is None:
+            raise ModuleNotFoundError(f"No module named '{name}'")
 
 
 def open_data(path: Path) -> Data | None:
