@@ -343,6 +343,10 @@ def test_read_a_file(server, encoding):
         (b"\xff\x00", "This is not UTF-8 or UTF-16 text. Save the notes as plain text in UTF-8."),
         (b"a\x00b", "This is not UTF-8 or UTF-16 text. Save the notes as plain text in UTF-8."),
         (b"x" * 1_000_001, "The notes are too large. Use at most 1,000,000 bytes."),
+        (b"", "This file is empty."),
+        (b" \r\n\t\r\n", "This file is empty."),
+        ("\n".encode("utf-8-sig"), "This file is empty."),
+        ("".encode("utf-16"), "This file is empty."),
     ],
 )
 def test_a_file_that_cannot_be_read(server, body, message):
@@ -404,12 +408,15 @@ def test_delete_a_topic_twice(server):
     [
         ("settings", SETTINGS, {"kind": "essay"}),
         ("settings", SETTINGS, {"kind": ["mix"]}),
+        ("settings", SETTINGS, {"kind": None}),
         ("settings", SETTINGS, {"size": 7}),
         ("settings", SETTINGS, {"size": "10"}),
+        ("settings", SETTINGS, {"size": True}),
         ("settings", SETTINGS, {"size": 10.0}),
         ("settings", SETTINGS, {"practice": 1}),
         ("settings", SETTINGS, {"reviews": None}),
         ("settings", SETTINGS, {"theme": "Ember"}),
+        ("settings", SETTINGS, {"theme": ["ember"]}),
         ("settings", SETTINGS, {"more": 1}),
         ("notes/check", NOTES, {"text": None}),
         ("notes/check", NOTES, {"text": ["# A"]}),

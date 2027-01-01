@@ -1,6 +1,6 @@
 # The requests between the page and the program
 
-This is the contract for `window/server.py` and `window/page/app.js`. The reasons are in [design.md](design.md).
+This is the contract between `window/server.py` and the page. `window/page/requests.js` sends every request. The reasons are in [design.md](design.md).
 
 ## For all requests
 
@@ -110,7 +110,7 @@ The body is the file itself, not JSON. The page sends it as it is, so the progra
 {"text": "# Photosynthesis\n\n## Light reactions\n- The light reactions happen in the thylakoid membranes."}
 ```
 
-Errors: `notes_invalid` if it is not UTF-8 or UTF-16 text, or has more than 1,000,000 bytes.
+Errors: `notes_invalid` if it is not UTF-8 or UTF-16 text, or has more than 1,000,000 bytes. Also if there is nothing in it but spaces and empty lines: `This file is empty.`
 
 ### POST api/notes/check
 
@@ -414,7 +414,7 @@ The form is the same as in Mastery API:
 {"error": {"code": "empty_answer", "message": "Write something first, or choose \"I don't know\"."}}
 ```
 
-The page shows `message` as it is, in the dialog if one is open, otherwise as a short message at the bottom. What the student has typed stays.
+The page shows `message` as it is: in the dialog that has sent the request, or as a short message at the bottom if that dialog is closed or there was none. What the student has typed stays.
 
 | Status | `code` | When | `message` |
 |---|---|---|---|
