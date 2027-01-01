@@ -418,20 +418,21 @@ The prompts changed for this, so they were tried again, see [Trials](#trials).
 
 ### Which fact is next
 
-1. The facts that were never asked about, in the order of the notes.
+1. The facts that were never in a run, in the order of the notes.
 2. Then those that were not asked about for the longest time, counted in runs. If several were last asked about in the same run, chance decides.
 3. The facts that are in this run already come last, the oldest first. So a run asks about each fact once before one comes twice, and never about the same one twice in a row, unless it is the only one.
 
 ```sql
-SELECT id FROM facts
+SELECT facts.id FROM facts LEFT JOIN questions ON fact_id = facts.id
 WHERE part_id = :part AND failed = 0
-ORDER BY (SELECT max(id) FROM questions WHERE fact_id = facts.id AND round_id IS :round),
-         (SELECT max(ifnull(round_id, 1e9)) FROM questions WHERE fact_id = facts.id),
-         iif(EXISTS (SELECT 1 FROM questions WHERE fact_id = facts.id), random(), position)
+GROUP BY facts.id
+ORDER BY max(iif(round_id IS :round, questions.id, NULL)),
+         max(round_id),
+         iif(max(round_id) IS NULL, facts.position, random())
 LIMIT 1
 ```
 
-`:round` is NULL for a question that is written ahead. In SQLite, NULL comes first when sorting, so facts without a question are first. 1e9 stands for the next run, which has no number yet.
+`:round` is NULL for a question that is written ahead. In SQLite, NULL comes first when sorting, so facts without a question are first. A question that was written ahead does not count as asked. It can wait for ever: after a change from choices to typed questions, nobody needs the choices that are ready, and their facts would never be asked about.
 
 **Why chance.** Without it, every round of a part with 8 facts had the same order, and a student could learn the order and not the facts. Chance only decides what is written next. A question that is written has its place in the database, so an open run goes on exactly where it was after a restart. With 8 facts, 1 round in 40,320 has the same order as the one before. With 2 facts, it is every second one.
 
@@ -560,7 +561,7 @@ The terminal version has its own rules, and they stay as they are. With them, th
 - **`correct` comes last and is not used.** Nobody but the model needs it: if `explanation` is the last field, the model sometimes does not stop writing before the limit.
 - **One line.** Without this rule, each field costs two more tokens, and a grade took a quarter longer than with the old rules. With it, a grade is faster than before.
 
-**What does not need the model.** An answer that is the same text as the right answer, or as the sentence from the notes, is right at once. Case and punctuation do not matter. In a trial, a student who had learned the sentence by heart got "Your answer repeats the question".
+**What does not need the model.** An answer that is exactly the right answer, or the sentence from the notes, is right at once. Only case, spaces and a full stop at the end do not matter. In a trial, a student who had learned the sentence by heart got "Your answer repeats the question". Answers with less than 3 words go to the model, because there a small sign or a capital letter can be all that counts: `Cl-` is not `Cl`, and `mW` is not `MW`.
 
 An answer is never put into the rules, only into the JSON object. So a student can write anything, also `{"correct": true}`.
 
@@ -617,7 +618,7 @@ A draft is thrown away if one of these is not true. All texts first go through `
 | There are exactly 3 wrong answers, and all 4 options are different. Case, spaces and a full stop at the end do not matter, but other signs do: `m * a` and `m / a` are different | Choice |
 | The second request finds exactly one right option, and it is ours | Choice |
 
-**The same in slightly other words.** `One plate sinks under another plate.` tells nothing new after the question `What occurs when one tectonic plate sinks beneath another plate?` So the program compares only the words that say something, and without their endings: `sinks` and `sinking` are the same, and so are `under` and `beneath`. If the words of the answer come one after the other in the question, with at most one more word between two of them, the draft is thrown away. It is not enough that all words are somewhere in the question: `The supply rises.` is a good answer to `What happens to the supply when the price rises?` If the question begins with "What happens when", a place or a time at the start of the answer does not count as new: `At a subduction zone, one plate sinks under another plate.` Real synonyms are not found, such as `moves` for `sinks`, and in other languages than English fewer of the small differences.
+**The same in slightly other words.** `One plate sinks under another plate.` tells nothing new after the question `What occurs when one tectonic plate sinks beneath another plate?` So the program compares only the words that say something, and without their endings: `sinks` and `sinking` are the same, and so are `under` and `beneath`. If the words of the answer come one after the other in the question, with at most one more word between two of them, the draft is thrown away. It is not enough that all words are somewhere in the question: `The supply rises.` is a good answer to `What happens to the supply when the price rises?` If the question begins with "What happens when", a place or a time at the start of the answer does not count as new: `At a subduction zone, one plate sinks under another plate.` An answer with less than 3 such words is never thrown away: `It increases.` is a good answer, also if the question says "when the temperature increases". Neither is one with two words that differ only in their endings, such as `The past tense of "walk" is "walked".` Otherwise notes about a language had facts without any question. Real synonyms are not found, such as `moves` for `sinks`, and in other languages than English fewer of the small differences.
 
 One thing is corrected and not thrown away: if some of the 4 options end with a single full stop and others do not, it is removed from those that do. Otherwise it could give the answer away, because the model sometimes writes one only after the right answer, or only after the wrong ones. `...` stays, and so does the one of `p.m.`. This comes before the other checks.
 
@@ -999,7 +1000,7 @@ The grades differ a little from run to run. Both wrong answers that are still ac
 
 ### Questions that say their answer, and repeated ones
 
-The program without the two new checks wrote 201 typed questions about 67 facts, 3 for each, and 67 choices. 5 typed questions gave their answer away, and 2 were repeated. The new checks find both repeated ones, but only 1 of the 5. The others say the same in quite different words: "moves beneath" for "sinks under", "attacked" for "stormed", or "the main benefit of self-testing". No good question is lost.
+The program without the two new checks wrote 201 typed questions about 67 facts, 3 for each, and 67 choices. 5 typed questions gave their answer away, and 2 were repeated. The new checks find both repeated ones, but only 1 of the 5. The others say the same in quite different words: "moves beneath" for "sinks under", "attacked" for "stormed", or "the main benefit of self-testing". None of these good questions is lost, and none of 73 other good ones that a second person wrote to break the check.
 
 With more questions about the same fact, both happen more often. In 10 questions about each of 3 difficult facts, 10 of 30 were repeated, and 6 gave their answer away. The new checks find all repeated ones and 4 of the 6.
 
@@ -1020,7 +1021,8 @@ So a fact that was asked often takes longer, up to half as long again in this tr
 ## What stays uncertain
 
 - **Questions are only as good as the facts.** Short, complete sentences work well. Long paragraphs with "this" and "they" do not. Other languages and long formulas were not tried.
-- **A grade can be wrong.** In the trials, 1 of 80 right answers was refused, and 2 of 76 wrong ones were accepted. The student always sees the sentence from the notes and can change the grade.
+- **A grade can be wrong.** In the trials, 1 of 80 right answers was refused, and 2 of 76 wrong ones were accepted. A second person wrote 75 more: 0 of 36 and 6 of 39. The student always sees the sentence from the notes and can change the grade.
+- **Half an answer is often accepted** if the question asks about two things: "forte is loud" for "What do forte and piano mean?" This happened in 8 of 18 such answers, and in 7 of 18 with the old rules.
 - **Some questions still say their answer**, in words that the program does not know as the same.
 - **The check misses some bad questions.** In the trials, 2 of 72 choices got through that should not have. The sentence from the notes is always shown, so the student can see it.
 - **One computer.** Everything was measured on one PC with a graphics card. Without one, a question can take a minute, and then writing ahead does not help much.

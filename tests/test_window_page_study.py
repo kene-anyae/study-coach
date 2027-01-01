@@ -665,7 +665,7 @@ def test_an_answer_that_was_learned_by_heart_is_right_at_once(open_page, server)
     button(page, "Continue with Cells").click()
     expect(field(page)).to_be_focused()
     heard()
-    page.keyboard.type("Right!")
+    page.keyboard.type("cells fact number 1.")
     page.keyboard.press("Enter")  # the worker stands still, so nobody else gives a grade
     expect(page.locator(".verdict")).to_have_text("Correct From your notes Cells fact number 1",
                                                   use_inner_text=True)

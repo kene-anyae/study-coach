@@ -192,8 +192,20 @@ def can_be_asked(fact: str) -> bool:
     return is_statement and len(fact.split()) >= MIN_WORDS and len(fact) <= MAX_FACT_LENGTH
 
 
+def is_same_sentence(answer: str, text: str) -> bool:
+    """Say whether both are the same sentence. Only case, spaces and a full stop do not matter.
+
+    False for less than 3 words. There, a small thing can be all that counts: "Cl-", "mW" or ";".
+    """
+    words, words_of_text = [one.casefold().removesuffix(".").split() for one in (answer, text)]
+    return len(words) >= 3 and words == words_of_text
+
+
 def is_same_text(answer: str, fact: str) -> bool:
-    """Say whether both have the same words in the same order. Case and punctuation do not matter."""
+    """Say whether both have the same words in the same order. Case and punctuation do not matter.
+
+    Enough to show a text only once, but not for a grade: "(a + b) * 2" is the same as "a + b * 2".
+    """
     answer_words, fact_words = [
         WORDS_AND_SIGNS.findall(BOLD.sub("", text.casefold())) for text in (answer, fact)
     ]

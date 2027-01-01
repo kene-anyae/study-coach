@@ -230,10 +230,10 @@ def test_a_typed_answer_waits_for_its_grade(data):
     assert (study["run"]["waiting"], study["run"]["marks"][0]) == (None, "right")
 
 
-@pytest.mark.parametrize("text", ["Five!", "rubp has five carbon atoms"])
-def test_an_answer_that_was_learned_by_heart_needs_no_model(data, text):
+def test_an_answer_that_was_learned_by_heart_needs_no_model(data):
     typed = OPEN_QUESTION | {"kind": "typed", "options": None}
     write_about_rubp(data, "typed")
+    text = "rubp has  five carbon atoms"
     study = answer_question(data, MODEL, 1, text=text)
     assert question_of(study) == typed | GRADED | {
         "written": text, "correct": True, "right_option": None
@@ -940,6 +940,20 @@ def test_two_rounds_ask_about_every_fact_once_in_another_order(data):
     assert rounds[0] == all_facts  # new facts, in the order of the notes
     assert sorted(rounds[1]) == all_facts
     assert rounds[1] != all_facts
+
+
+def test_facts_with_a_question_of_another_kind_are_not_forgotten(data):
+    """The next 4 questions are written ahead. Here they are choices, which nobody wants then."""
+    [part_id] = add_notes(data, Cells=14)
+    change_settings(data, kind="choice")
+    finish_run(data, part_id, "round", right=0)
+    write_all(data)
+    first = facts_in_run(data)
+    change_settings(data, kind="typed")
+    finish_run(data, part_id, "round", right=0)
+    second = facts_in_run(data)
+    assert second[:4] == [f"Cells fact number {n}" for n in (11, 12, 13, 14)]
+    assert len(set(first + second)) == 14
 
 
 def test_the_facts_that_were_not_asked_for_the_longest_time_come_first(data):

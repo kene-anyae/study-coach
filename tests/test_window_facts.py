@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from coach.notes import parse_notes
-from window.facts import find_facts, is_same_text, read_blocks
+from window.facts import find_facts, is_same_sentence, is_same_text, read_blocks
 
 SAMPLE = Path(__file__).parent.parent / "notes" / "sample.md"
 
@@ -312,6 +312,24 @@ def test_case_and_punctuation_make_no_other_text(answer, fact):
 def test_other_words_and_signs_are_another_text(answer, fact):
     assert not is_same_text(answer, fact)
     assert not is_same_text(fact, answer)
+
+
+@pytest.mark.parametrize(
+    "answer, text, expected",
+    [
+        ("rubp has  five atoms", "RuBP has five atoms.", True),
+        ("RuBP has 5 atoms", "RuBP has five atoms.", False),
+        ("C = F - 32 * 5/9", "C = (F - 32) * 5/9", False),
+        ("five", "Five.", False),  # the model can judge that
+        (":", ";", False),
+        ("Cl", "Cl-", False),
+        ("mw", "MW", False),
+        (".", "", False),
+    ],
+)
+def test_only_a_whole_sentence_is_right_without_the_model(answer, text, expected):
+    assert is_same_sentence(answer, text) is expected
+    assert is_same_sentence(text, answer) is expected
 
 
 # Strange input

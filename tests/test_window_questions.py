@@ -286,6 +286,12 @@ def test_the_question_must_not_say_the_same_as_the_answer(question, answer):
         ("What does the synthase of ATP make?", "ATP synthase"),
         ("Who is it?", "the other"),  # an answer without any word that says something
         ("Which sign stands for a product?", "*"),
+        # Short answers, and words that differ only in their endings
+        ("What is the past tense of the verb 'walk'?", "walked"),
+        ("What is the past tense of 'walk'?", "The past tense of 'walk' is 'walked'."),
+        ("¿Cuál es el plural de 'flor'?", "El plural de 'flor' es 'flores'."),
+        ("What happens to the pressure of a gas when its temperature increases?", "It increases."),
+        ("Which vitamin is good for the eyes?", "Vitamin A."),
     ],
 )
 def test_a_question_that_has_some_words_of_the_answer_is_good(question, answer):

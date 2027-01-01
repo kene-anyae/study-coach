@@ -9,7 +9,7 @@ from sqlite3 import Connection, Row
 
 from coach.notes import clean_text
 from window.data import Data, RequestError
-from window.facts import is_same_text, read_blocks
+from window.facts import is_same_sentence, is_same_text, read_blocks
 from window.rules import SHORT_SIZE, after_review, after_round, kind_at, needed, round_size
 from window.topics import choose_next_part, days_until, list_parts, read_settings
 
@@ -290,7 +290,7 @@ def grade_at_once(question: Row, given: str) -> bool | None:
     if question["kind"] == "typed":
         # Somebody who has learned the sentence by heart is right. The model once said they were not.
         by_heart = [question["answer"], question["sentence"]]
-        return True if any(is_same_text(given, text) for text in by_heart) else None
+        return True if any(is_same_sentence(given, text) for text in by_heart) else None
     return int(given) == find_right_option(json.loads(question["options"]))
 
 
@@ -604,7 +604,7 @@ def count_ahead(connection: Connection, part_id: int, kind: str) -> int:
 
 
 def find_next_fact(connection: Connection, part_id: int, round_id: int | None) -> int | None:
-    """Return the fact that was never asked about, or not for the longest time.
+    """Return the fact that was never in a run, or not for the longest time.
 
     New facts come in the order of the notes. For the others, chance decides between all that were
     last asked about in the same run. Otherwise all rounds of a small part would be the same.
@@ -612,14 +612,16 @@ def find_next_fact(connection: Connection, part_id: int, round_id: int | None) -
     Facts that are in this run already come last, and the same one never twice in a row. Without a
     run, these are the facts with a question that was written ahead.
     """
-    # In SQLite, NULL comes first. 1e9 stands for the next run, which has no number yet.
+    # In SQLite, NULL comes first. A question that was written ahead is in no run. It does not count
+    # as asked, because it can wait for ever, for example if the student wants no choices any more.
     row = connection.execute(
         """
-        SELECT id FROM facts
+        SELECT facts.id FROM facts LEFT JOIN questions ON fact_id = facts.id
         WHERE part_id = :part AND failed = 0
-        ORDER BY (SELECT max(id) FROM questions WHERE fact_id = facts.id AND round_id IS :round),
-                 (SELECT max(ifnull(round_id, 1e9)) FROM questions WHERE fact_id = facts.id),
-                 iif(EXISTS (SELECT 1 FROM questions WHERE fact_id = facts.id), random(), position)
+        GROUP BY facts.id
+        ORDER BY max(iif(round_id IS :round, questions.id, NULL)),
+                 max(round_id),
+                 iif(max(round_id) IS NULL, facts.position, random())
         LIMIT 1
         """,
         {"part": part_id, "round": round_id},

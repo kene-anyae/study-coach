@@ -21,6 +21,8 @@ SAME_PLACE = {
     "beneath": "under", "below": "under", "underneath": "under", "above": "over",
     "inside": "in", "within": "in",
 }
+MIN_WORDS_SAID_TWICE = 3  # With less, "It increases" would be no answer to "... increases?"
+
 # These words say nothing on their own.
 EMPTY_WORDS = set(
     "a an the this that these those it its they their is are was were be been being has have had "
@@ -234,14 +236,19 @@ def says_nothing_new(question: str, answer: str) -> bool:
     word between two of them. So "One plate sinks under another plate" says nothing new after "What
     occurs when one tectonic plate sinks beneath another plate?" But "The supply rises" is a good
     answer to "What happens to the supply when the price rises?"
+
+    A good question that is lost is worse than a bad one that is missed. For some facts, all of them
+    would be lost: the answer to a question about the past tense of "walk" is "walked".
     """
     # An answer often begins with a place or a time: "At a subduction zone, one plate sinks ..."
     # This question does not ask for it.
     if re.match(r"what (happens|happened|occurs|occurred) when ", question.casefold()):
         answer = re.sub(r"^(at|in|on|during) [^,]*,", "", answer.casefold())
-    words_of_question = " ".join(find_main_words(question))
-    words_of_answer = dict.fromkeys(find_main_words(answer))  # without repeating a word
-    if not words_of_answer:
+    words_of_question = " ".join(simplify_word(word) for word in find_main_words(question))
+    # Without repeating a word. If two different ones become the same, their endings are the point.
+    different_words = set(find_main_words(answer))
+    words_of_answer = dict.fromkeys(simplify_word(word) for word in find_main_words(answer))
+    if not MIN_WORDS_SAID_TWICE <= len(words_of_answer) == len(different_words):
         return False
     pattern = r" (\S+ )?".join(re.escape(word) for word in words_of_answer)
     return re.search(f" {pattern} ", f" {words_of_question} ") is not None
@@ -253,12 +260,12 @@ def is_repeated(question: str, asked: list[str]) -> bool:
 
 
 def find_main_words(text: str) -> list[str]:
-    """Return the words that say something, each in a simple form."""
+    """Return the words that say something."""
     words = split_words(text)
     empty_words = EMPTY_WORDS
     if "other" in words or "another" in words:
         empty_words = EMPTY_WORDS | {"one"}  # without "other" it is a number
-    return [simplify_word(word) for word in words if word not in empty_words]
+    return [word for word in words if word not in empty_words]
 
 
 def split_words(text: str) -> list[str]:
