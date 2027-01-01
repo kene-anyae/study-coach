@@ -283,6 +283,7 @@ def test_two_equal_facts_count_once():
         ("most volcanoes form at the edges", "Most volcanoes form at the edges."),
         ("Volcanoes, like Etna, can erupt", "Volcanoes - like Etna - can erupt!"),
         ("RuBP has five carbon atoms", "**RuBP** has `five`  carbon atoms."),
+        ("RuBP has five carbon atoms", "__RuBP__ has _five_ carbon **atoms.**"),
         ("It is a light dependent reaction", 'It is a "light-dependent" reaction'),
         ("The war: 1914-1918", "The war (1914–1918)"),
         ("يحتوي الجزيء على خمس ذرات", "يحتوي الجزيء على خمس ذرات."),
@@ -302,6 +303,10 @@ def test_case_and_punctuation_make_no_other_text(answer, fact):
         ("C is a language", "C# is a language"),
         ("About 50 of them", "About 50 % of them"),
         ("five has RuBP", "RuBP has five"),
+        ("`x = y`", "`x != y`"),
+        ("2 * 3 is 6", "2 ** 3 is 6"),
+        ("2*3", "23"),
+        ("snake_case", "snakecase"),
     ],
 )
 def test_other_words_and_signs_are_another_text(answer, fact):

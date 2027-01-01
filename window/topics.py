@@ -40,8 +40,9 @@ THEMES = {
 PASTED_SOURCE = "Pasted notes"
 PASTED_TOPIC = "My notes"
 
-# The start of a line for a part without the space that has to follow, such as "##Cells".
-PART_WITHOUT_SPACE = re.compile(r"^( {0,3}##)(?=[^# \t])")
+# The start of a line for a part without the space that has to follow, such as "##Cells" or
+# "##**Cells**". Something like "##-----" is only a line.
+PART_WITHOUT_SPACE = re.compile(r"""^( {0,3}##)(?=[^\S \t]*[*_"'(\[]*[^\W_])""")
 
 
 @dataclass(frozen=True)
@@ -272,7 +273,10 @@ def check_lines(text: str) -> bool:
     lines = clean_text(text.replace("\r\n", "\n").replace("\r", "\n")).split("\n")
     start = count_property_lines(lines)
     with_spaces = lines[:start] + [PART_WITHOUT_SPACE.sub(r"\1 ", line) for line in lines[start:]]
-    headings = find_headings(with_spaces)  # without those in a code block
+    try:
+        headings = find_headings(with_spaces)  # without those in a code block
+    except NotesError:  # A code block never ends. Only a real heading in it is a problem.
+        headings = find_headings(lines)
     for heading in headings:
         if with_spaces[heading.line_number - 1] != lines[heading.line_number - 1]:
             raise NotesError(

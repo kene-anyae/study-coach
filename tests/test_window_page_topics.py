@@ -259,7 +259,7 @@ def test_a_part_without_a_space_is_shown_as_it_should_be(open_page, expected_err
 
 def test_without_a_title_the_box_says_why_the_topic_has_this_name(open_page):
     def reason(name):
-        return f'The topic is called "{name}", because no line starts with # and a space.'
+        return f'The topic is called "{name}", because there is no title line like this: # Biology'
 
     page = open_page()
     facts = "".join(f"- This is fact number {number}.\n" for number in range(10))

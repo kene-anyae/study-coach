@@ -143,8 +143,8 @@ function foundHtml(found) {
   );
   const hints = [];
   if (!found.has_title) {
-    hints.push(`The topic is called "${nameHtml(found.topic)}", because no line starts with # and a `
-      + "space.");
+    hints.push(`The topic is called "${nameHtml(found.topic)}", because there is no title line like `
+      + "this: # Biology");
   }
   if (found.parts.some((part) => part.facts < size)) {
     hints.push(`Parts with fewer than ${size} facts get shorter rounds: one question for each `

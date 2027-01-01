@@ -253,6 +253,10 @@ def test_the_topic_of_notes_without_a_heading(data, source, topic):
             "Line 5: a space is missing after ##. Write it like this: ## Atoms",
         ),
         (
+            "##**1. Cells**\nCells are small.",
+            "Line 1: a space is missing after ##. Write it like this: ## **1. Cells**",
+        ),
+        (
             "# A\n## Cells\n## Atoms\nAtoms are small.",
             'Line 2: there is no text under "Cells". '
             "Write some notes there, or remove the heading.",
@@ -267,7 +271,8 @@ def test_the_topic_of_notes_without_a_heading(data, source, topic):
             "The notes are too large. Use at most 1,000,000 bytes.",
         ),
     ],
-    ids=["no part", "no space", "no space in one of two parts", "part without text",
+    ids=["no part", "no space", "no space in one of two parts", "no space, bold",
+         "part without text",
          "part without a fact", "too large"],
 )
 def test_notes_that_cannot_be_used(data, text, message):
@@ -278,11 +283,17 @@ def test_notes_that_cannot_be_used(data, text, message):
 
 @pytest.mark.parametrize(
     "before",
-    ["---\n##draft\ntags: cells\n---\n", "```\n##this is code\n```\n", "###Smaller\n", "##\n"],
+    ["---\n##draft\ntags: cells\n---\n", "```\n##this is code\n```\n", "###Smaller\n", "##\n"]
+    + ["##------------\n", "##=====\n", "##! a comment\n"],
 )
 def test_this_is_not_a_part_without_a_space(data, before):
     found = check_notes(data, f"{before}# Biology\n## Cells\nCells are small.", None)
     assert (found["topic"], [part["name"] for part in found["parts"]]) == ("Biology", ["Cells"])
+
+
+def test_a_comment_in_a_code_block_without_an_end_is_not_a_part(data):
+    text = "# Biology\n## Cells\nCells are small.\n```\n##comment\nx = 1"
+    assert [part["name"] for part in check_notes(data, text, None)["parts"]] == ["Cells"]
 
 
 @pytest.mark.parametrize(
