@@ -78,6 +78,9 @@ def open_page(browser, context, server, tmp_path, expected_errors):
         page.set_viewport_size({"width": width, "height": height})
         page.on("console", read_console)
         page.on("pageerror", lambda error: problems.append(str(error)))
+        # Playwright looks at the requests only while there is a route. It begins a moment after the
+        # first one is set, and a test that holds a request could miss it. So there is always one.
+        page.route("**/there-is-no-such-request", lambda route: route.abort())
         page.goto(server.url)
         return page
 
