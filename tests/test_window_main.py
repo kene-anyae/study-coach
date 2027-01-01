@@ -1,6 +1,7 @@
 """Start and end of the window, also with the real one."""
 
 import ctypes
+import json
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ from contextlib import closing
 from ctypes import wintypes
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.request import urlopen
 
 import pytest
 import webview
@@ -244,11 +246,17 @@ def read_and_close_message(program):
 
 
 def read_port(file):
-    """Return the port of WebView2 as text, or None as long as it is still writing the file."""
+    """Return the port of WebView2 as text, or None as long as it does not show the page.
+
+    WebView2 opens the port before there is a page, and Playwright does not wait for one.
+    """
     try:
-        return file.read_text().split()[0]
+        port = file.read_text().split()[0]
+        with urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as answer:
+            pages = json.load(answer)
     except OSError, IndexError:
         return None
+    return port if any(page["url"].startswith("http://127.0.0.1:") for page in pages) else None
 
 
 @needs_desktop
