@@ -89,7 +89,10 @@ def undo_answer(data: Data, model: dict, question_id: int) -> dict:
 
 
 def change_grade(data: Data, model: dict, question_id: int, correct: bool) -> dict:
-    """Save the student's own decision about a typed answer."""
+    """Save the student's own decision about a typed answer.
+
+    What the model wrote is deleted then, because it gives the reason for the other grade.
+    """
     with data.transaction() as connection:
         question = find_question(connection, question_id)
         check_on_screen(connection, question)
@@ -97,7 +100,8 @@ def change_grade(data: Data, model: dict, question_id: int, correct: bool) -> di
         if question["kind"] == "choice" or has_no_grade or question["given"] == DONT_KNOW:
             raise RequestError("not_now")
         connection.execute(
-            "UPDATE questions SET correct = ? WHERE id = ?", (correct, question_id)
+            "UPDATE questions SET correct = ?, feedback = NULL WHERE id = ? AND correct != ?",
+            (correct, question_id, correct),
         )
         return build_study(connection, model)
 

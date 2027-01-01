@@ -93,6 +93,14 @@ svg {
   display: block;
   flex: none;
 }
+pre { /* a table or code from the notes. It scrolls sideways */
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 12px;
+  background: var(--raised);
+  font: 15px/1.5 "Cascadia Mono", Consolas, monospace;
+}
 :focus-visible {
   outline: 3px solid var(--link);
   outline-offset: 3px;
@@ -118,6 +126,10 @@ svg {
   font-weight: 700;
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.link[aria-disabled=true] {
+  color: var(--soft);
+  cursor: default;
 }
 .below-title {
   margin-block: 12px 22px;
@@ -289,6 +301,10 @@ main > * {
   border-image: linear-gradient(90deg, var(--low), var(--link)) 1;
   font-weight: 700;
 }
+.card-head h1 { /* the name of the part, on the Question screen */
+  font: inherit;
+  letter-spacing: 0;
+}
 .card-head span:last-child {
   color: var(--soft);
   font-weight: 400;
@@ -383,7 +399,7 @@ button.part:hover b {
   width: 2px;
   background: var(--ink);
 }
-.stays { /* a button that stays in view below a long list */
+.stays { /* the main button, which stays in view below a long list */
   position: sticky;
   bottom: calc(-1 * var(--end)); /* at the very bottom, without the space that `main` has there */
   margin: -12px 0;
@@ -472,9 +488,19 @@ button.part:hover b {
   background: var(--yellow);
   color: var(--onyellow);
 }
+.card .model-notice {
+  margin-bottom: 0;
+}
+.model-notice .big {
+  font-size: 26px;
+}
 .model-notice .button {
   background: var(--onyellow);
   color: var(--yellow);
+}
+.model-notice progress {
+  width: 100%;
+  accent-color: var(--onyellow);
 }
 
 /* ---------- Question ---------- */
@@ -538,6 +564,12 @@ main > .study {
 button.option:hover {
   box-shadow: inset 0 0 0 2px var(--link);
 }
+button.option[aria-disabled=true] {
+  background: var(--field);
+  color: var(--soft);
+  box-shadow: var(--lit);
+  cursor: default;
+}
 .option .letter { /* A to D, later a check mark or a cross */
   display: grid;
   place-items: center;
@@ -583,6 +615,9 @@ textarea, .written { /* .written is what the student has sent */
   background: var(--raised);
   resize: vertical;
 }
+.written {
+  white-space: pre-wrap; /* with the lines of the student */
+}
 textarea::placeholder {
   color: var(--soft);
 }
@@ -592,6 +627,8 @@ textarea:focus {
   outline: 0;
 }
 .verdict { /* what the coach says about a typed answer */
+  display: grid;
+  gap: 10px;
   padding: 14px 16px;
   border-radius: 12px;
   background: var(--wrong-back);
@@ -599,6 +636,13 @@ textarea:focus {
 .verdict.right {
   background: var(--yellow);
   color: var(--onyellow);
+}
+.proof { /* the sentence from the notes */
+  padding-inline-start: 14px;
+  border-inline-start: 4px solid var(--yellow);
+}
+.verdict .proof {
+  border-color: currentColor;
 }
 .waiting {
   display: flex;
@@ -624,7 +668,10 @@ textarea:focus {
 .points {
   display: grid;
   gap: 10px;
-  padding-inline-start: 22px;
+  padding: 0;
+}
+.points li { /* room for the bullet, in an Arabic text on the right */
+  margin-inline-start: 22px;
 }
 .score {
   display: grid;
@@ -647,6 +694,9 @@ textarea:focus {
 .missed li {
   padding-top: 14px;
   border-top: 1px solid var(--rule);
+}
+.missed p { /* room for the two ends of <mark>, which the browser forgets in a very long word */
+  padding-inline-end: 12px;
 }
 
 /* ---------- Progress ---------- */
@@ -911,18 +961,33 @@ legend {
 }
 @media (forced-colors: active) {
   dialog, .card, .button, .icon-button, .topic, .choice, .found, .bar, ::file-selector-button,
-  #toast {
+  #toast, .option, .verdict, .model-notice, .marks i, pre {
     border: 1px solid;
+  }
+  .option.right, .option.wrong {
+    border-width: 3px;
   }
   .button:disabled, .button[aria-disabled=true] {
     border-color: GrayText;
     color: GrayText;
   }
-  .bar i, .bar.done i {
+  .bar i, .bar.done i, .waiting i {
     background: Highlight;
   }
   .bar::after {
     background: CanvasText;
+  }
+  .marks .right {
+    background: Highlight;
+  }
+  .marks .wrong { /* a thin line, because there is only one color for "filled" */
+    align-self: center;
+    height: 4px;
+    background: CanvasText;
+  }
+  .marks .now {
+    outline: 2px solid;
+    outline-offset: 1px;
   }
   :checked + .tile { /* its border can have the same color as the picture */
     outline: 3px solid Highlight;

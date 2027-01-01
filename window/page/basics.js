@@ -13,7 +13,10 @@ const spoken = document.getElementById("spoken");
 
 const SIGNS = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 
-/** Every text from the notes, the model or the student goes through here before it becomes HTML. */
+/**
+ * Every text from the notes, the model or the student goes through here before it becomes HTML. Its
+ * element has dir="auto", so an Arabic text begins at the right and ends with its full stop.
+ */
 export function esc(text) {
   return text.replace(/[&<>"']/g, (sign) => SIGNS[sign]);
 }
@@ -30,13 +33,21 @@ export function plural(count, word) {
 /* ---------- Short messages ---------- */
 
 let speakTimer;
+let toSpeak = [];
 
-/** Let a screen reader read a text. It also reads the same text again. */
+/**
+ * Let a screen reader read a text. It also reads the same text again. Texts that come at almost the
+ * same time are read one after the other.
+ */
 export function speak(text) {
+  toSpeak.push(text);
   clearTimeout(speakTimer);
   // A moment later. The element may have just moved into the dialog or out of it, and then a
   // screen reader does not know it yet.
-  speakTimer = setTimeout(() => spoken.replaceChildren(text), 100);
+  speakTimer = setTimeout(() => {
+    spoken.replaceChildren(toSpeak.join(" "));
+    toSpeak = [];
+  }, 100);
 }
 
 let toastTimer;

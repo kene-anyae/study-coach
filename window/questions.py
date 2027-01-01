@@ -126,16 +126,23 @@ def read_draft(reply: ChoiceDraft | TypedDraft) -> Draft:
     """Return the question in a reply. ValueError if it breaks one of our own rules."""
     question = tidy(reply.question, MAX_QUESTION_LENGTH)
     answer = tidy(reply.right_answer, MAX_TEXT_LENGTH)
+    options = None
+    if isinstance(reply, ChoiceDraft):
+        options = [
+            {
+                "text": tidy(wrong.text, MAX_TEXT_LENGTH),
+                "why": tidy(wrong.why_wrong, MAX_TEXT_LENGTH),
+            }
+            for wrong in reply.wrong_answers
+        ]
+        options.append({"text": answer, "why": None})
+        make_ends_alike(options)
+        answer = options[-1]["text"]
+
     if gives_away(question, answer):
         raise ValueError("The right answer stands in the question.")
-    if isinstance(reply, TypedDraft):
-        return Draft(question, answer, options=None)
-
-    options = [
-        {"text": tidy(wrong.text, MAX_TEXT_LENGTH), "why": tidy(wrong.why_wrong, MAX_TEXT_LENGTH)}
-        for wrong in reply.wrong_answers
-    ]
-    options.append({"text": answer, "why": None})
+    if options is None:
+        return Draft(question, answer, options)
     if len(options) != len(LETTERS):
         raise ValueError(f"There are {len(options)} options, not {len(LETTERS)}.")
     if len({simplify_option(option["text"]) for option in options}) < len(options):
@@ -143,6 +150,21 @@ def read_draft(reply: ChoiceDraft | TypedDraft) -> Draft:
     # The model always names the right answer first, and the student must not learn that.
     random.shuffle(options)
     return Draft(question, answer, options)
+
+
+def make_ends_alike(options: list[dict]) -> None:
+    """Remove the full stop at the end of an option, unless all of them have one.
+
+    The model sometimes gives one only to the right answer, or only to the wrong ones. "..." stays,
+    and so do abbreviations like "p.m." and an option that is nothing but a full stop.
+    """
+    with_stop = [
+        option for option in options
+        if re.search(r"[^.]\.$", option["text"]) and not re.search(r"\.[a-zA-Z]\.$", option["text"])
+    ]
+    if len(with_stop) < len(options):
+        for option in with_stop:
+            option["text"] = option["text"][:-1].rstrip()
 
 
 def gives_away(question: str, answer: str) -> bool:

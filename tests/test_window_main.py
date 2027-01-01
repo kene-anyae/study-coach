@@ -21,11 +21,12 @@ from urllib.request import urlopen
 import pytest
 import webview
 from playwright.sync_api import expect, sync_playwright
-from window_fakes import THEMES, set_theme
+from window_fakes import DAY, MODEL, THEMES, FakeModel, add_notes, set_theme
 
 from window import __main__ as main_module
 from window import native
 from window.data import Data
+from window.study import start_run
 
 PROJECT = Path(__file__).parent.parent
 PYTHON = Path(sys.executable).with_name("pythonw.exe")  # the one without a terminal
@@ -427,6 +428,7 @@ def messages(tmp_path, monkeypatch):
     monkeypatch.setenv("STUDY_COACH_DATA", str(tmp_path / "data"))
     messages = []
     monkeypatch.setattr(native, "show_message", messages.append)
+    monkeypatch.setattr(main_module, "make_local_model", FakeModel)
     return messages
 
 
@@ -455,6 +457,20 @@ def test_a_missing_package_has_its_own_message(messages, monkeypatch):
     monkeypatch.setattr(main_module, "show_window", fail)
     main_module.main()
     assert messages == ['A package is missing. Follow "Set it up" in the README again.']
+
+
+@pytest.mark.parametrize(
+    "package", ["webview", "httpx", "ollama", "pydantic", "langchain_core", "langchain_ollama"]
+)
+def test_a_package_that_only_the_worker_needs_is_missed_before_the_window_opens(
+    messages, monkeypatch, package
+):
+    shown = []
+    monkeypatch.setattr(main_module, "show_window", lambda *arguments: shown.append(arguments))
+    monkeypatch.setitem(sys.modules, package, None)  # for Python, it is not installed then
+    main_module.main()
+    assert messages == ['A package is missing. Follow "Set it up" in the README again.']
+    assert shown == []
 
 
 def test_a_damaged_file_that_is_in_use_stays(messages, tmp_path, monkeypatch):
@@ -494,6 +510,40 @@ def test_the_options_of_the_window(messages, tmp_path, monkeypatch, theme):
     ]
     # SQLite removes its extra files when the last connection is closed.
     assert [file.name for file in (tmp_path / "data").iterdir()] == ["study.sqlite"]
+
+
+def test_closing_the_window_while_a_question_is_being_written(messages, tmp_path, monkeypatch):
+    model = FakeModel()
+    model.may_go_on.clear()
+    monkeypatch.setattr(main_module, "make_local_model", lambda: model)
+    folder = tmp_path / "data"
+    folder.mkdir()
+    with closing(Data(folder / "study.sqlite")) as data:
+        start_run(data, MODEL, DAY, add_notes(data, Cells=5)[0], "round")
+
+    closed = []
+    for name in ["Data", "Worker"]:
+        kind = getattr(main_module, name)
+        close = kind.close
+        monkeypatch.setattr(
+            kind, "close", lambda self, name=name, close=close: (closed.append(name), close(self))
+        )
+    window = SimpleNamespace(events=SimpleNamespace(shown=threading.Event()))
+    monkeypatch.setattr(webview, "create_window", lambda *arguments, **options: window)
+    # The student closes the window as soon as the model is at work.
+    monkeypatch.setattr(
+        webview, "start", lambda **options: wait_until(lambda: "write" in model.calls, 5)
+    )
+    main_module.main()
+    assert closed == ["Worker", "Data"]
+    assert model.calls[-1] == "free_memory"
+
+    model.may_go_on.set()  # only now the question is ready
+    [thread] = [thread for thread in threading.enumerate() if thread.name == "worker"]
+    thread.join(5)
+    assert not thread.is_alive()
+    assert messages == []
+    assert not (folder / "errors.log").exists()
 
 
 def test_a_second_start_shows_nothing(messages, monkeypatch):

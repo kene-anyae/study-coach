@@ -32,7 +32,7 @@ This is the contract between `window/server.py` and the page. `window/page/reque
 | [`POST api/model/download`](#post-apimodeldownload) | Starts the download, or goes on with it | Model |
 | [`POST api/model/stop`](#post-apimodelstop) | Stops the download | Model |
 
-**Files.** `GET` on the address itself sends `index.html`. The other names are `style.css`, `app.js`, `screens.js`, `home.js`, `notes.js`, `settings.js`, `basics.js`, `requests.js`, `theme.js`, `coach.ico`, `sample.md` (the file `notes/sample.md`), `fonts/atkinson-400.woff2`, `fonts/atkinson-700.woff2` and `fonts/gabarito.woff2`. Every other path is `not_found`.
+**Files.** `GET` on the address itself sends `index.html`. The other names are `style.css`, `app.js`, `screens.js`, `home.js`, `study.js`, `run.js`, `model.js`, `notes.js`, `settings.js`, `basics.js`, `requests.js`, `theme.js`, `coach.ico`, `sample.md` (the file `notes/sample.md`), `fonts/atkinson-400.woff2`, `fonts/atkinson-700.woff2` and `fonts/gabarito.woff2`. Every other path is `not_found`.
 
 ## A request that comes twice
 
@@ -172,7 +172,7 @@ Every reply here is the same object, Study. It always has the same five fields. 
 
 ### GET api/study
 
-The part that was opened last. The page sends this every half second while `waiting` is not null, and when the Question screen is opened.
+The part that was opened last. The page sends this every half second while `waiting` is not null and the Question screen is shown. Also when that screen is opened, when the window gets the focus, and after a new setting.
 
 **`none`**: no part was opened yet, or the last one is mastered and has no open run. `part` is null too. The page then suggests where to go on, from the home screen.
 
@@ -271,11 +271,11 @@ The part that was opened last. The page sends this every half second while `wait
 | `right_option` | null | null | 0 to 3 for a choice |
 | `answer`, `sentence` | null | null | The right answer, and the fact from the notes |
 | `reason` | null | null | For a choice: why the picked option is wrong. null if it is right, or after "I don't know" |
-| `feedback` | null | null | For a typed answer: what the model wrote. null after "I don't know" |
+| `feedback` | null | null | For a typed answer: what the model wrote. null after "I don't know", and when the student has changed the grade |
 
 So the page never knows the right answer before the student has answered. A choice is never `grading`.
 
-**`result`**: only as the reply to `next`. It is not saved that the student is looking at it. A later `GET api/study` gives `notes`, or `none` if the part is mastered now.
+**`result`**: only as the reply to `next`. It is not saved that the student is looking at it. A later `GET api/study` gives `notes`, or `none` if the part is mastered now. So the page ignores these replies until the student has left the result.
 
 ```json
 {
@@ -309,7 +309,7 @@ So the page never knows the right answer before the student has answered. A choi
 
 Makes this the part that was opened last, and wakes the worker. The reply is Study, by the same rules as in `GET api/study`. Works without the model.
 
-For a part with a review today and without an open run, the page sends `start` instead, so a review begins at once. For a mastered part that does not come back today, the page sends nothing and shows "Light reactions is mastered and comes back in 3 days."
+The page asks for Home first, because the day can have changed. For a part with a review today and without an open run, it sends `start` instead, so a review begins at once. For a mastered part that does not come back today, the page sends nothing and shows "Light reactions is mastered and comes back in 3 days."
 
 Errors: `not_found`.
 
@@ -386,7 +386,7 @@ Errors: `not_found`, and `not_now` if the question is on the screen without a gr
 
 ### GET api/model
 
-The page sends this every second while the state is not `ready` and no run is waiting. When it becomes `ready`, the page asks for the home screen again.
+The page sends this every second while the state is not `ready` and it is not sending `GET api/study` already. When it becomes `ready`, the page asks for the home screen again.
 
 ```json
 {"state": "downloading", "title": "Downloading the model", "text": "You can add notes in the meantime. If you stop or close the window, it goes on from here next time.", "done": 1200000000, "total": 3324162340}

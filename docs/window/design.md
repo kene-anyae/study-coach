@@ -70,8 +70,11 @@ window/
     style.css          the styles of the mockup
     theme.js           colors and background pictures, taken over from the mockup
     app.js             the start, what each button does, keys
-    screens.js         which screen is shown, and the last Home
+    screens.js         which screen is shown, the last replies, and asking again
     home.js            the HTML of Topics and Progress
+    study.js           the HTML of the Question screen, and what a screen reader says there
+    run.js             what the buttons of a run do
+    model.js           the messages about Ollama and the download
     notes.js           the dialogs for adding, replacing and deleting notes
     settings.js        the dialog for the settings
     basics.js          esc(), short messages, opening and closing the dialog
@@ -97,12 +100,13 @@ The new tests stay directly in `tests`, because pytest needs different file name
 
 1. **Folder.** `%LOCALAPPDATA%\StudyCoach`. The environment variable `STUDY_COACH_DATA` replaces it, which the tests use.
 2. **Only one.** Create a named Windows event, `Local\StudyCoach ` plus the folder's path with `/` instead of `\`. If it exists already, another window is open: allow it to come to the front (`AllowSetForegroundWindow(-1)`), set the event and end. Windows removes the event when the program ends, even after a crash, so there is no lock file that can stay behind.
-3. **Data.** Open `study.sqlite`, see [A file that cannot be used](#a-file-that-cannot-be-used).
-4. **Server.** A subclass of `ThreadingHTTPServer` with `allow_reuse_address = False`, at `("127.0.0.1", 0)`. Port 0 lets Windows choose a free one. The secret is `secrets.token_urlsafe(32)`, new at each start.
-5. **Worker.** It imports `coach.model` inside its thread. That takes 1.1 to 1.7 seconds, and the window does not wait for it.
-6. **Window.** Title `Study Coach`, icon `coach.ico`, 1100 x 800 but never larger than the screen minus 40 x 80, at least 380 x 480. The background is the color of the theme, so there is no white flash. Text can be selected, and Ctrl with the mouse wheel zooms. `private_mode=False` and `storage_path=<folder>\webview`, because the other mode builds its folder anew at each start.
-7. A small thread waits for the event of step 2. When it is set, it restores the window if it is minimized and brings it to the front.
-8. **End.** `webview.start()` returns when the window is closed. Then: stop the worker and free the model's memory with `worker.close()` (at most 1 second, errors are ignored), close the database (this waits for a save that is under way), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`. The worker comes first, because otherwise a question that is being written would be saved into a closed database.
+3. **Packages.** Look if the packages that the window imports are there, without importing them (2 milliseconds). If one is missing, for example because `pip` was interrupted, a message box says: `A package is missing. Follow "Set it up" in the README again.` Later, only the worker would notice it, and the window would wait for ever.
+4. **Data.** Open `study.sqlite`, see [A file that cannot be used](#a-file-that-cannot-be-used).
+5. **Server.** A subclass of `ThreadingHTTPServer` with `allow_reuse_address = False` and `request_queue_size = 64`, at `("127.0.0.1", 0)`. With Python's usual 5 waiting connections, a busy computer refused one of the page's scripts now and then, and the window stayed empty. Port 0 lets Windows choose a free one. The secret is `secrets.token_urlsafe(32)`, new at each start.
+6. **Worker.** It imports `coach.model` inside its thread. That takes 1.1 to 1.7 seconds, and the window does not wait for it.
+7. **Window.** Title `Study Coach`, icon `coach.ico`, 1100 x 800 but never larger than the screen minus 40 x 80, at least 380 x 480. The background is the color of the theme, so there is no white flash. Text can be selected, and Ctrl with the mouse wheel zooms. `private_mode=False` and `storage_path=<folder>\webview`, because the other mode builds its folder anew at each start.
+8. A small thread waits for the event of step 2. When it is set, it restores the window if it is minimized and brings it to the front.
+9. **End.** `webview.start()` returns when the window is closed. Then: stop the worker and free the model's memory with `worker.close()` (at most 1 second, errors are ignored), close the database (this waits for a save that is under way), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`. The worker comes first, because otherwise a question that is being written would be saved into a closed database.
 
 **Why such a hard end?** Python's usual end took up to several seconds here, because .NET and LangChain clean up first. A double click in that time would do nothing. This way it takes 0.08 seconds. Nothing can be lost, because the database is closed already. A request that is still running ends with the program, and Ollama stops working on it at once.
 
@@ -211,7 +215,7 @@ Each line is one transaction.
 | The student answers | `given`. For a choice and for "I don't know" also `correct` |
 | The model has graded | `correct` and `feedback`, only if `correct` is still NULL |
 | "That was a misclick" | `given` and `correct` are NULL again |
-| The student changes the grade | `correct` gets the given value. The request says the value, not "the other one" |
+| The student changes the grade | `correct` gets the given value. The request says the value, not "the other one". If it is a new value, `feedback` is NULL from then on, because it gives the reason for the other grade |
 | "Next question" | `position` plus 1. On the last question also the result of the part, or after a practice the new round |
 
 **Why nothing is counted twice.** There is no counter. "7 of 10" is always counted from the questions of the round. And every request names the question it is about, so a second click or a repeated request finds that the work is done and changes nothing. The exact answers are in [api.md](api.md#a-request-that-comes-twice).
@@ -550,6 +554,8 @@ A draft is thrown away if one of these is not true. All texts first go through `
 | There are exactly 3 wrong answers, and all 4 options are different. Case, spaces and a full stop at the end do not matter, but other signs do: `m * a` and `m / a` are different | Choice |
 | The second request finds exactly one right option, and it is ours | Choice |
 
+One thing is corrected and not thrown away: if some of the 4 options end with a single full stop and others do not, it is removed from those that do. Otherwise it could give the answer away, because the model sometimes writes one only after the right answer, or only after the wrong ones. `...` stays, and so does the one of `p.m.`. This comes before the other checks.
+
 A typed question gets no second request. The student can change a grade, so a bad typed question does less harm.
 
 ## The local model
@@ -580,7 +586,7 @@ class LocalModel:
 | `not_running` | **Ollama is not running.** Open Ollama from the Start menu. Study Coach then finds it by itself. | Check again |
 | `not_ollama` | **Another program is in the way.** It uses the place where Ollama should answer (port 11434). Close that program, or restart Ollama. | Check again |
 | `missing` | **One download is left.** The coach needs a language model that runs on this computer. It has 3.3 GB and is downloaded once. | Download 3.3 GB. If `done` is not null: Go on with the download |
-| `downloading` | **Downloading the model.** 1.2 of 3.3 GB. You can add notes in the meantime. If you stop or close the window, it goes on from here next time. | Stop |
+| `downloading` | **Downloading the model.** 1.2 of 3.3 GB. You can add notes in the meantime. If you stop or close the window, it goes on from here next time. | Stop the download |
 | `trouble` | **The coach has a problem.** One of the texts below. Your answers are saved. | Try again |
 
 | Reason for `trouble` | Text |
@@ -670,6 +676,8 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | After a round that was not enough | The same page, with "What went wrong" and the missed questions above the notes, and no practice |
 | After a choice | The right option is marked, and the option that was picked has its reason in small text. Below the options: "From your notes" and the sentence. The other two options get no reason |
 | After a typed answer | The grade, the right answer if it was wrong, "From your notes" and the sentence, then the model's explanation in small text |
+| The name of the part | At the top left of the card, as in the mockup. It is the `h1` of the notes, the question and the result |
+| Before a round | The button says "Start a fresh round" only after a round that was not enough |
 | Question, with nothing open | "No question open" as in the mockup. "Go on" leads to the first part with a review today, otherwise to the next part of the topic that was used last |
 | "I don't know" | "Here is the answer", the right answer and the sentence. For a choice, "That was a misclick" works. For a typed question there is no button to change the grade |
 | A question is not ready | The moving line, and "The coach is writing your question. The first one can take a minute." |
@@ -677,7 +685,8 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Card of a topic | At the bottom a link "Delete this topic" |
 | First start | The second point says "Read the part once, then answer one question at a time." |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
-| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. With two columns, "Add notes" does the same. With one column it stands below the topics |
+| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. The buttons of a result do the same below the missed questions. With two columns, "Add notes" does it too. With one column it stands below the topics |
+| Other languages | Every text from the notes, the model or the student has `dir="auto"`, and a name inside one of our sentences is in a `bdi`. So an Arabic text begins at the right, its bullets are there too, and its full stop is on the left |
 | Adding notes | "Close" stands next to "Add this topic", as in the two questions below. The buttons of every dialog are at its end and stay in view, also "Done" in the settings |
 | Sample notes | The button loads `notes/sample.md` and saves it like any other notes |
 | Gone | The note about the mockup, "Jump to a screen", the fonts from Google |
@@ -693,7 +702,11 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 
 **The order of requests.** Everything that changes or returns what is saved is sent one after the other. So the last click is the one that is saved, and an older reply never replaces a newer one. `notes/read` and `notes/check` can take longer and change nothing. They are sent at once, and only the reply to the newest one is shown.
 
-**Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
+**Asking again.** The page waits for a reply before it asks the next time, so a slow program never gets more than one such request. If there is no reply, the page says so once and goes on asking.
+
+**An older page.** Before a part is opened, the page asks for Home, because the day or the topics can have changed. After `not_now` and `not_found` it shows what is there now, without a message. What the student has typed stays in the page until the window is closed, also after a look at another screen.
+
+**Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. In the same way, a reply about a run never brings the Question screen back if the student has left it. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
 
 ### Colors
 
@@ -730,7 +743,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 
 | Key | Does |
 |---|---|
-| 1 to 4, or A to D | Picks an option, if a choice has no answer yet |
+| 1 to 4, or A to D | Picks an option, if a choice has no answer yet and no dialog is open |
 | Enter in the field of a typed answer | Sends it. Shift and Enter makes a new line |
 | Tab | Header, navigation, then the page from top to bottom |
 | Escape | Closes the dialog |
@@ -738,8 +751,10 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | After | The focus is on |
 |---|---|
 | A new question | The question itself for a choice, the field for a typed one |
-| An answer or a grade | "Next question", so Enter goes on |
+| An answer, also with a key while the focus is on the navigation, or a grade | "Next question", so Enter goes on |
 | The last question | The main button of the result |
+| Waiting for a question or a grade | The page itself |
+| A question or a grade that comes by itself while the focus is on the navigation, the header or a dialog | Stays there |
 | A change of the screen with the navigation | Stays on the navigation |
 | Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
 | Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
@@ -747,13 +762,13 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
 - **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.
 - **The second click of a double click does nothing**, for every button: `event.detail > 1`, or less than half a second and 20 pixels after the last click, because Edge counts two single clicks if the mouse moves 3 pixels. It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.
-- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The question is ready.`, and every short message. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
+- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The coach is writing your question. The first one can take a minute.`, `The question is ready.`, the result, such as `9 of 10. Mastered. It comes back in 3 days, with 4 questions.`, what is wrong with the model, and every short message. Each of them once, also if the page asks again many times. Two that come at almost the same time are read one after the other, such as "Saved. ..." and what is wrong with Ollama after "Stop". A number that changes in Ollama's own words is no reason to read them again. A question that did not have to be waited for needs no words here, because it gets the focus. The field of a typed answer has the question as its description. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
 - **Reduced motion** (`prefers-reduced-motion`): the moving line stands still, and nothing scrolls smoothly.
-- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`.
+- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`. The moving line has the color `Highlight` too. The right and the wrong option have a thicker border. In the row of results, a right answer is filled, a wrong one is a thin line, and the question on the screen has a frame.
 
 ## Tests
 
-No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about two minutes. More than half of it are the tests in the browser.
+No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about two to three minutes. More than half of it are the tests in the browser. After a change to them, run them once with `$env:SLOW_BROWSER = 6`: GitHub's computers are slower, and a test that does not wait for what it needs would fail there now and then.
 
 | What | How |
 |---|---|
@@ -778,7 +793,7 @@ Four things to know:
 - `reduced_motion="reduce"`, and no fixed waiting times.
 - The pages have the clock of Playwright. `page.clock.run_for(500)` skips a pause, for example the one after typing. One test types in real time.
 
-**The page tests, about 20:** first start and sample notes; adding notes with an error, by file and by text; replacing with a removed part; deleting; a whole round of 5 with both kinds; a round that is not enough, then the notes with what went wrong; misclick; changing a grade; "I don't know"; a practice that goes over into a round; a review that is due; stop and go on; a double click on an option, on "Start the round" and on "Next question"; only the keyboard; focus after each step; a question that is not ready; Ollama missing, then found; the download with progress and stop; notes that contain `<img src=x onerror=...>`; each theme with the colors above; 380 pixels wide without sideways scrolling.
+**The page tests:** first start and sample notes; adding notes with an error, by file and by text; replacing with a removed part; deleting; a whole round of 5 with both kinds; a round that is not enough, then the notes with what went wrong; misclick; changing a grade; "I don't know"; a practice that goes over into a round; a review that is due; stop and go on; a double click on an option, on "Start the round" and on "Next question"; only the keyboard; focus after each step; a question that is not ready; Ollama missing, then found; the download with progress and stop; notes that contain `<img src=x onerror=...>`; each theme with the colors above; 380 pixels wide without sideways scrolling.
 
 **By hand, with the real model, before this is called finished:** the sentence "How we know it works" of the brief, with somebody who does not know the program. Also the file picker, Ctrl and the mouse wheel, a screen reader, a screen with 150 % scaling, and Ollama closed in the middle of a round.
 

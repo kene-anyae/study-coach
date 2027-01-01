@@ -99,7 +99,7 @@ export function topicsScreen(home, topic) {
     </div>`;
 }
 
-function comesBackToday(topic) {
+export function comesBackToday(topic) {
   return topic.parts.some((part) => part.comes_back_in === 0);
 }
 

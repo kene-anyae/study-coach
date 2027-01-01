@@ -8,16 +8,22 @@ import signal
 import threading
 from contextlib import closing, suppress
 from datetime import datetime
+from importlib.util import find_spec
 from pathlib import Path
 
 from window import native
 from window.data import Data, DataFileError, put_aside
 from window.server import CoachServer, log_error
 from window.topics import THEMES, get_theme
+from window.worker import Worker, make_local_model
 
 ICON = Path(__file__).parent / "page" / "coach.ico"
 
 MAX_LOG_BYTES = 100_000
+
+# What the window imports from requirements.txt. pip installs what a package needs before the package
+# itself, so if these are there, everything is.
+PACKAGES = ["webview", "httpx", "ollama", "pydantic", "langchain_core", "langchain_ollama"]
 
 
 def main() -> None:
@@ -30,12 +36,15 @@ def main() -> None:
         if event is None:
             return  # a window is open already, and comes to the front now
         delete_long_log(folder / "errors.log")
+        check_packages()
         data = open_data(folder / "study.sqlite")
         if data is None:
             return
-        # Closing waits for a save that is under way.
-        with closing(data):
-            show_window(folder, event, data)
+        # At the end, the worker is closed first. Otherwise it would save a question into a closed
+        # database. Closing the data waits for a save that is under way.
+        with closing(data), closing(Worker(data, make_local_model, folder)) as worker:
+            worker.start()
+            show_window(folder, event, data, worker)
     except DataFileError as error:
         log_error(folder, error)
         native.show_message(str(error))
@@ -65,6 +74,17 @@ def delete_long_log(path: Path) -> None:
             path.unlink()
 
 
+def check_packages() -> None:
+    """Raise ModuleNotFoundError if one is missing, for example because pip was interrupted.
+
+    The worker imports most of them, when the window is open already. There, nobody would see the
+    error. They are not imported here, because that takes 1 to 2 seconds.
+    """
+    for name in PACKAGES:
+        if find_spec(name) is None:
+            raise ModuleNotFoundError(f"No module named '{name}'")
+
+
 def open_data(path: Path) -> Data | None:
     """Return the saved data, or None if they are damaged and the student wants to keep them."""
     try:
@@ -78,12 +98,12 @@ def open_data(path: Path) -> Data | None:
     return Data(path)
 
 
-def show_window(folder: Path, event: int, data: Data) -> None:
+def show_window(folder: Path, event: int, data: Data, worker: Worker) -> None:
     # Imported here and not at the top, so a second start ends quickly, and main() can show a
     # message if it fails.
     import webview
 
-    server = CoachServer(folder, data)
+    server = CoachServer(folder, data, worker)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     native.use_own_taskbar_button()

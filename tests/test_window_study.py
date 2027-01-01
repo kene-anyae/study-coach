@@ -459,10 +459,12 @@ def test_the_student_can_change_a_grade_as_often_as_they_like(data):
     write_about_rubp(data, "typed")
     answer_question(data, MODEL, 1, text="about five")
     save_grade(data, 1, False, "Your notes say five.")
+    study = change_grade(data, MODEL, 1, False)  # the same grade
+    assert question_of(study)["feedback"] == "Your notes say five."
     for correct, mark in [(True, "right"), (True, "right"), (False, "wrong"), (True, "right")]:
         study = change_grade(data, MODEL, 1, correct)
         assert question_of(study)["correct"] is correct
-        assert question_of(study)["feedback"] == "Your notes say five."
+        assert question_of(study)["feedback"] is None  # it gives the reason for the old grade
         assert study["run"]["marks"][0] == mark
 
 

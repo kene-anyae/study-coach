@@ -17,6 +17,7 @@ from window.study import (
     start_run,
 )
 from window.topics import save_notes
+from window.worker import Worker
 
 DAY = date(2026, 3, 1)
 MODEL = {"state": "ready", "title": None, "text": None, "done": None, "total": None}
@@ -34,9 +35,18 @@ THEMES = {
 
 
 @contextmanager
-def running_server(folder, theme=None):
-    """A real server on a free port, with its data. Both end with the `with` block."""
-    with closing(Data(folder / "study.sqlite")) as data, CoachServer(folder, data) as server:
+def running_server(folder, theme=None, model=None):
+    """A real server on a free port, with its data and a worker. All end with the `with` block.
+
+    The worker has found its model already. It does the next thing with `server.worker.step()`, or
+    everything by itself after `server.worker.start()`.
+    """
+    with (
+        closing(Data(folder / "study.sqlite")) as data,
+        closing(Worker(data, lambda: model or FakeModel(), folder)) as worker,
+        CoachServer(folder, data, worker) as server,
+    ):
+        worker.step()
         if theme is not None:
             set_theme(data, theme)
         # The usual interval makes each test wait for half a second at its end.

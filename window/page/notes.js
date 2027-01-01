@@ -26,7 +26,7 @@ export function openNotes() {
     <input id="file" type="file" accept=".md,.txt,text/plain,text/markdown"
       aria-label="Choose a file" autofocus>
     <label for="notes"><b>Or paste them here</b></label>
-    <textarea id="notes" rows="7" spellcheck="false"
+    <textarea id="notes" rows="7" dir="auto" spellcheck="false"
       placeholder="# Topic&#10;## First part&#10;- A fact&#10;- Another fact"></textarea>
     <div id="found" class="found">${NOTHING_FOUND}</div>
     <div class="dialog-buttons">
