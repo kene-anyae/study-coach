@@ -120,6 +120,7 @@ export function showScreen(screen) {
     else tab.removeAttribute("aria-current");
   }
   draw(); // without a reply to show, the old screen stays until it comes. So nothing flickers
+  if (state.home === null) return; // at the start, the header stays in view
   main.scrollTop = 0;
   main.scrollIntoView(); // in a very low window, the whole page scrolls and not only `main`
 }
