@@ -1,6 +1,6 @@
 // The settings and their dialog. Each click is saved at once.
 
-import { clearError, openDialog, showError } from "./basics.js";
+import { clearMessages, openDialog, showError } from "./basics.js";
 import { state, updateHome, updateStudy } from "./screens.js";
 import { THEMES, applyTheme, drawTile } from "./theme.js";
 
@@ -94,7 +94,7 @@ function isOn(name) {
 }
 
 async function save() {
-  clearError();
+  clearMessages();
   const settings = {
     kind: chosen("kind"),
     size: Number(chosen("size")),

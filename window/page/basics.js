@@ -34,18 +34,12 @@ export function plural(count, word) {
 
 let speakTimer;
 let toSpeak = [];
-let isSameTurn = false;
 
 /**
- * Let a screen reader read a text. It also reads the same text again. Texts that are asked for in
- * the same turn are read one after the other; a newer turn replaces one that has not been read yet.
+ * Let a screen reader read a text. It also reads the same text again. Texts that come at almost the
+ * same time are read one after the other.
  */
 export function speak(text) {
-  if (!isSameTurn) {
-    toSpeak = [];
-    isSameTurn = true;
-    queueMicrotask(() => { isSameTurn = false; });
-  }
   toSpeak.push(text);
   clearTimeout(speakTimer);
   // A moment later. The element may have just moved into the dialog or out of it, and then a
@@ -79,9 +73,11 @@ export function showError(error, isFromDialog = false) {
   }
 }
 
-/** Take away the error in the dialog, because the student tries again. */
-export function clearError() {
+/** The student does something new. So the error in the dialog and what was not read yet are old. */
+export function clearMessages() {
   dialogError.textContent = "";
+  clearTimeout(speakTimer);
+  toSpeak = [];
 }
 
 /* ---------- Impatient clicks ---------- */
@@ -112,7 +108,7 @@ let focusAfterDialog = ""; // the id of an element
 export function openDialog(html) {
   const wasOpen = dialog.open;
   dialogBody.innerHTML = html;
-  clearError();
+  clearMessages();
   if (wasOpen) {
     // A screen reader reads the title by itself only when a dialog opens.
     speak(document.getElementById("dialog-title").textContent);

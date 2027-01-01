@@ -541,6 +541,21 @@ def test_waiting_is_read_out_once_while_the_program_still_looks_for_the_model(op
     assert words == [WRITING]
 
 
+def test_stop_is_read_out_together_with_what_is_new_about_ollama(open_page, server, model):
+    """With a question on the screen, the page does not ask for the model. It learns it after Stop."""
+    [cells] = add_parts(server)
+    go_to(server, cells, position=0)
+    page = open_page()
+    button(page, "Continue with Cells").click()
+    expect(question(page)).to_be_visible()
+    heard = listen(page)
+    set_problem(server, model, "not_running")
+    button(page, "Stop").click()
+    expect(notice(page)).to_contain_text("Ollama is not running")
+    words = " ".join(heard())
+    assert words.startswith("Saved. The Question tab goes on right here. Ollama is not running.")
+
+
 def test_the_focus_stays_outside_of_the_question(open_page, server):
     """A question that is ready does not take the focus away from the navigation or a dialog.
 
@@ -1122,6 +1137,7 @@ def test_the_next_button_comes_into_view_in_a_small_window(open_page, server):
     option(page, "wrong 1").click()
     expect(button(page, "Next question")).to_be_in_viewport(ratio=1)
     button(page, "Next question").click()
+    expect(place(page)).to_have_text("Question 2 of 5")
     expect(question(page)).to_be_in_viewport(ratio=1)
     assert main(page).evaluate("main => main.scrollTop") == 0  # a new question begins at the top
 

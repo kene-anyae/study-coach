@@ -397,6 +397,7 @@ def test_what_cannot_be_saved_says_so_and_works_the_next_time(open_page, server,
         page.route(f"**/{path}", lambda route: route.fulfill(status=500, body=error), times=1)
         before = main(page).inner_text()
         button(page, name).click()
+        expect(toast(page)).to_be_visible()  # a hidden one still has the text of the last time
         expect(toast(page)).to_have_text(message)
         expect(main(page)).to_have_text(before, use_inner_text=True)
         expected_errors.append("500")
