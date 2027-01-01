@@ -383,15 +383,24 @@ button.part:hover b {
   width: 2px;
   background: var(--ink);
 }
-.next-step { /* with the main button of a topic, which stays in view below a long list */
+.stays { /* a button that stays in view below a long list */
   position: sticky;
   bottom: calc(-1 * var(--end)); /* at the very bottom, without the space that `main` has there */
-  margin: -12px -20px; /* as wide as the card */
-  padding: 12px 20px;
+  margin: -12px 0;
+  padding: 12px 0;
   container-type: scroll-state;
 }
+.card .stays { /* as wide as the card */
+  margin-inline: -20px;
+  padding-inline: 20px;
+}
+@media (width < 900px) {
+  .topics .stays { /* here the topics are below the card, and two such buttons need too much room */
+    position: static;
+  }
+}
 @container scroll-state(stuck: bottom) {
-  .next-step::before { /* hides the list. The glass of the card would let it shine through */
+  .stays::before { /* hides the list. The glass of the card would let it shine through */
     content: "";
     position: absolute;
     inset: 0;
@@ -650,10 +659,6 @@ textarea:focus {
 
 /* From here on, Topics and Progress have two columns. */
 @media (min-width: 900px) {
-  .add-notes { /* stays in view below a long list */
-    position: sticky;
-    bottom: -26px; /* counted from the space that `main` has at its end */
-  }
   .home {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     gap: 36px;
@@ -703,11 +708,6 @@ dialog::backdrop {
   margin: 0 -20px -20px;
   padding: 12px 20px 20px;
   background: var(--bg);
-}
-.dialog-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
 }
 fieldset {
   display: grid;
@@ -875,7 +875,7 @@ legend {
   main {
     overflow: visible;
   }
-  .next-step, .add-notes, .dialog-buttons {
+  .stays, .dialog-buttons {
     position: static;
   }
   #toast {
@@ -923,5 +923,9 @@ legend {
   }
   .bar::after {
     background: CanvasText;
+  }
+  :checked + .tile { /* its border can have the same color as the picture */
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
   }
 }

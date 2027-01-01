@@ -1,7 +1,7 @@
 // The start of the page: what each button does, the keys, and the events of the window.
 
 import {
-  clearError, closeDialog, esc, showError, showToast, watchDialog,
+  clearError, closeDialog, esc, isSecondClick, showError, showToast, watchDialog,
 } from "./basics.js";
 import { when } from "./home.js";
 import {
@@ -56,12 +56,9 @@ function openPart({ id }) {
 document.addEventListener("click", async (event) => {
   // The second click of a double click does nothing. It can hit something that the first one has
   // just brought up, such as "Delete this topic", and nobody has read the question yet.
-  if (event.detail > 1) {
-    event.preventDefault(); // also nothing of what the browser does, such as choosing a file
-    return;
-  }
+  if (event.detail > 1) event.preventDefault(); // nor what the browser does, as with a checkbox
   const button = event.target.closest("[data-do]");
-  if (!button || button.ariaDisabled === "true") return;
+  if (!button || button.ariaDisabled === "true" || isSecondClick(event)) return;
   clearError();
   const isStillShown = watchDialog();
   // Off while the request runs. With `disabled` instead, the button would lose the focus.

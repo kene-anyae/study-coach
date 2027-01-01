@@ -20,10 +20,7 @@ export function openSettings() {
       ${title}
     </label>`);
   openDialog(`
-    <div class="dialog-head">
-      <h2 id="dialog-title">Settings</h2>
-      <button class="button second" data-do="close">Done</button>
-    </div>
+    <h2 id="dialog-title">Settings</h2>
     <fieldset>
       <legend>Theme</legend>
       <div class="themes">${themes.join("")}</div>
@@ -47,7 +44,10 @@ export function openSettings() {
         "4 questions that do not count")}
       ${choice("checkbox", "reviews", "", "Bring mastered parts back",
         "After 3 days, then 7, then 21")}
-    </fieldset>`);
+    </fieldset>
+    <div class="dialog-buttons">
+      <button class="button second" data-do="close" autofocus>Done</button>
+    </div>`);
   showSettings();
   for (const input of allInputs()) input.addEventListener("change", save);
   for (const canvas of document.querySelectorAll(".tile canvas")) {

@@ -23,7 +23,7 @@ from window_fakes import (
     type_notes,
 )
 
-from window.topics import delete_topic
+from window.topics import delete_topic, save_notes
 
 NOTES = make_notes(Cells=3)
 
@@ -87,8 +87,12 @@ def test_a_double_click_opens_a_dialog_and_it_stays_open(open_page, server):
         page.keyboard.press("Escape")
 
 
-def test_a_double_click_does_not_delete_a_topic(open_page, server):
-    """In a narrow window, the second click can hit "Delete this topic" in the new dialog."""
+@pytest.mark.parametrize("way", [0, 3, 15])
+def test_a_double_click_does_not_delete_a_topic(open_page, server, way):
+    """In a narrow window, the second click can hit "Delete this topic" in the new dialog.
+
+    If the mouse moves 3 pixels in between, Edge counts two single clicks.
+    """
     add_notes(server.data, Cells=3, Plants=3, Fungi=3)
     page = open_page(width=380, height=700)
     link = button(page, "Delete this topic")
@@ -105,10 +109,34 @@ def test_a_double_click_does_not_delete_a_topic(open_page, server):
     assert confirm["y"] < y < confirm["y"] + confirm["height"]
 
     sent = list_requests(page)
-    page.mouse.dblclick(x, y)
+    page.mouse.click(x, y)
+    page.mouse.move(x + way, y)
+    page.mouse.down(click_count=1 if way else 2)
+    page.mouse.up(click_count=1 if way else 2)
     page.evaluate("async () => (await fetch('api/home')).text()")  # the earlier requests are seen
     assert "api/topics/delete" not in sent
     expect(button(page, "Keep it")).to_be_visible()
+
+
+def test_a_moved_double_click_next_to_a_new_dialog_does_not_close_it(open_page):
+    page = open_page()
+    x, y = middle_of(button(page, "Settings").bounding_box())
+    page.mouse.click(x, y)
+    page.mouse.click(x + 3, y)
+    let_the_page_work(page)
+    expect(button(page, "Done")).to_be_visible()
+
+    page.clock.run_for(500)  # now it is not a double click any more
+    page.mouse.click(x + 3, y)
+    expect(dialog(page)).to_be_hidden()
+
+
+def test_a_late_close_event_does_not_empty_the_next_dialog(open_page):
+    """The browser sends `close` with its next picture. By then, another dialog can be open."""
+    page = open_page()
+    button(page, "Settings").click()
+    page.evaluate("document.querySelector('dialog').dispatchEvent(new Event('close'))")
+    expect(button(page, "Done")).to_be_visible()
 
 
 @pytest.mark.parametrize("old_parts, hits_the_button", [(1, False), (45, True)])
@@ -275,6 +303,29 @@ def test_the_question_about_replacing_does_not_come_into_the_settings(
     let_go(page, waiting)
     expect(page.get_by_role("dialog", name="Settings")).to_be_visible()
     expected_errors.append("409")
+
+
+def test_a_file_that_is_chosen_during_a_save_is_kept(open_page):
+    page = open_page()
+    button(page, "Add my notes").click()
+    type_notes(page, NOTES)
+    expect(button(page, "Add this topic")).to_be_enabled()
+    waiting = []  # not hold(), which can hold only one request at a time
+    page.route(re.compile("api/notes/(save|read)$"), waiting.append)
+    with page.expect_request("**/api/notes/save"):
+        button(page, "Add this topic").click()
+    page.keyboard.press("Escape")
+    button(page, "Add my notes").click()
+    content = make_notes(Plants=3).encode()
+    with page.expect_request("**/api/notes/read"):
+        page.set_input_files("#file", {"name": "next.md", "mimeType": "", "buffer": content})
+    let_the_page_work(page)
+    saving, reading = waiting
+    let_go(page, [saving])
+    expect(toast(page)).to_have_text('"Biology" is added.')
+    let_go(page, [reading])
+    expect(field(page)).to_have_value(make_notes(Plants=3))
+    expect(found(page)).to_contain_text("Plants")
 
 
 def test_text_that_is_written_during_a_save_is_kept(open_page):
@@ -507,6 +558,14 @@ def test_high_contrast_shows_buttons_bars_and_dialogs(open_page, server, colors)
               for bar in (full, empty)]
     assert inside[0] != inside[1], "A full bar looks like an empty one."
 
+    button(page, "Settings").click()
+    chosen, other = [tile.bounding_box() for tile in page.locator(".tile").all()[:2]]
+    for tile, is_chosen in ((chosen, True), (other, False)):
+        _, y = middle_of(tile)
+        has_a_frame = count_colors(page, tile["x"] - 6, y, 6, 1) > 1
+        assert has_a_frame == is_chosen, "The chosen theme cannot be told from the others."
+    button(page, "Done").click()
+
     button(page, "Delete this topic").click()
     box = dialog(page).bounding_box()
     _, y = middle_of(box)
@@ -631,6 +690,32 @@ def test_the_buttons_of_the_dialog_stay_in_view(open_page):
     for width, height in [(1100, 800), (380, 700), (364, 441)]:
         page.set_viewport_size({"width": width, "height": height})
         assert_the_buttons_of_the_dialog_are_in_view(page)
+
+
+def test_done_stays_in_view_in_the_settings(open_page):
+    page = open_page()
+    button(page, "Settings").click()
+    expect(button(page, "Done")).to_be_focused()
+    expect(page.locator("#dialog-title")).to_be_in_viewport(ratio=1)
+    for width, height in [(1100, 800), (380, 700), (364, 441)]:
+        page.set_viewport_size({"width": width, "height": height})
+        for place in (0, 200, 10_000):
+            page.locator(".dialog-body").evaluate("(body, top) => { body.scrollTop = top; }", place)
+            expect(button(page, "Done")).to_be_in_viewport(ratio=1)
+
+
+def test_add_notes_hides_the_topics_behind_it(open_page, server):
+    for number in range(15):
+        notes = make_notes(Cells=1).replace("Biology", f"Topic {number}")
+        save_notes(server.data, MODEL, DAY, notes, None, False)
+    page = open_page()
+    page.emulate_media(contrast="more", reduced_motion="reduce")  # one plain color, no picture
+    for place in (0, 200):
+        page.locator("main").evaluate("(main, top) => { main.scrollTop = top; }", place)
+        expect(button(page, "Add notes")).to_be_in_viewport(ratio=1)
+        add, main = button(page, "Add notes").bounding_box(), page.locator("main").bounding_box()
+        below, end = add["y"] + add["height"] + 1, main["y"] + main["height"]
+        assert count_colors(page, add["x"], below, add["width"], end - below) == 1
 
 
 def assert_the_buttons_of_the_dialog_are_in_view(page):

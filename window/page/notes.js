@@ -56,6 +56,7 @@ export function openNotes() {
 
 let typingTimer;
 let lastChange = 0; // the number of the newest text or file. Replies about older ones do not count
+let lastFile = null; // the number that the last file had. The same as above while it is read
 
 /**
  * There is a new text or file, so the box does not show what is in the field any more. Until it
@@ -71,6 +72,7 @@ function startOver() {
 /** Put the text of a file into the field. The program reads it, because it also knows UTF-16. */
 async function readFile(file) {
   const number = startOver();
+  lastFile = number;
   let text;
   try {
     const content = await file.arrayBuffer().catch(() => {
@@ -191,7 +193,9 @@ async function save(notes, oldId, isStillShown) {
   const topic = replaced ?? topics.at(-1);
   state.topicId = topic.id;
   if (state.screen === "topics") showScreen("topics"); // the student may be on another one by now
-  if (draft.text === notes.text) changeDraft({ text: "", source: null });
+  // What was saved is not needed any more, but what the student has typed or chosen since then is.
+  const isReadingFile = lastFile === lastChange;
+  if (draft.text === notes.text && !isReadingFile) changeDraft({ text: "", source: null });
   if (isStillShown()) closeDialog("main-button");
   showToast(`"${topic.name}" ${replaced ? "has its new notes" : "is added"}.`);
 }
