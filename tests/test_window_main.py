@@ -4,11 +4,13 @@ import ctypes
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 import winreg
+from contextlib import closing
 from ctypes import wintypes
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,10 +18,11 @@ from types import SimpleNamespace
 import pytest
 import webview
 from playwright.sync_api import expect, sync_playwright
-from window_fakes import THEMES
+from window_fakes import THEMES, set_theme
 
 from window import __main__ as main_module
 from window import native
+from window.data import Data
 
 PROJECT = Path(__file__).parent.parent
 PYTHON = Path(sys.executable).with_name("pythonw.exe")  # the one without a terminal
@@ -76,6 +79,10 @@ WINDOW_FOUND = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
 WM_GETTEXT = 0x0D
 WM_CLOSE = 0x10
 WM_GETICON = 0x7F
+WM_COMMAND = 0x111
+DM_GETDEFID = 0x400
+IDYES = 6
+IDNO = 7
 SW_MINIMIZE = 6
 
 
@@ -219,10 +226,14 @@ def assert_all_end_within_2_seconds(program):
     wait_until(lambda: not program.processes(), 2)
 
 
+def read_message(box):
+    return text_of(user32.GetDlgItem(box, 0xFFFF))  # the number of the text in every message box
+
+
 def read_and_close_message(program):
     """Return the text of the message box that the program shows, and press OK."""
     box = program.wait_for_window()
-    text = text_of(user32.GetDlgItem(box, 0xFFFF))  # the number of the text in every message box
+    text = read_message(box)
     user32.PostMessageW(box, WM_CLOSE, 0, 0)
     assert_all_end_within_2_seconds(program)
     return text
@@ -251,7 +262,7 @@ def test_the_real_window(tmp_path):
             browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
             [page] = browser.contexts[0].pages
             expect(page.locator("html")).to_have_attribute("data-theme", "late-night")
-            expect(page.locator("h1")).to_have_text("What do you want to study?")
+            expect(page.locator("h1")).to_have_text("Study from your own notes")
 
             wait_until(lambda: shows_picture(window), 5)
             user32.ShowWindowAsync(window, SW_MINIMIZE)
@@ -307,6 +318,61 @@ def test_message_if_the_program_cannot_start(tmp_path):
     )
 
 
+DAMAGED = (
+    "Study Coach cannot read its saved data. Start again without topics and progress? "
+    "The old file is kept in the same folder."
+)
+NEWER = "These data were saved by a newer Study Coach. Please open that one."
+LOCKED = (
+    "Study Coach cannot open its saved data. Another program is using them, or the folder "
+    "cannot be written. Restart the computer and try again."
+)
+
+
+@needs_desktop
+def test_a_newer_or_a_locked_file_is_not_touched(tmp_path):
+    file = tmp_path / "study.sqlite"
+    Data(file).close()
+    with closing(sqlite3.connect(file, isolation_level=None)) as other:
+        other.execute("PRAGMA user_version = 2")
+    content = file.read_bytes()
+    with Program(["-m", "window"], tmp_path) as program:
+        assert read_and_close_message(program) == NEWER
+    assert file.read_bytes() == content
+
+    file.unlink()
+    Data(file).close()
+    with closing(sqlite3.connect(file, isolation_level=None)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        with Program(["-m", "window"], tmp_path) as program:
+            assert read_and_close_message(program) == LOCKED
+
+
+@needs_desktop
+@needs_webview2
+def test_a_damaged_file_is_kept_after_no_and_after_yes(tmp_path):
+    file = tmp_path / "study.sqlite"
+    file.write_bytes(b"not a database")
+    with Program(["-m", "window"], tmp_path) as program:
+        box = program.wait_for_window()
+        assert read_message(box) == DAMAGED
+        assert user32.SendMessageW(box, DM_GETDEFID, 0, None) & 0xFFFF == IDNO  # the Enter key
+        user32.PostMessageW(box, WM_COMMAND, IDNO, 0)
+        assert_all_end_within_2_seconds(program)
+    assert [path.name for path in tmp_path.glob("*.sqlite*")] == ["study.sqlite"]
+    assert file.read_bytes() == b"not a database"
+
+    with Program(["-m", "window"], tmp_path) as program:
+        user32.PostMessageW(program.wait_for_window(), WM_COMMAND, IDYES, 0)
+        wait_until((tmp_path / "webview").exists, 20)  # the window itself is there
+        user32.PostMessageW(program.wait_for_window(), WM_CLOSE, 0, 0)
+        assert_all_end_within_2_seconds(program)
+    [kept] = tmp_path.glob("study-damaged-*.sqlite")
+    assert kept.read_bytes() == b"not a database"
+    Data(file).close()  # the new one can be used
+    assert not (tmp_path / "errors.log").exists()
+
+
 @pytest.fixture
 def messages(tmp_path, monkeypatch):
     """Use a folder of our own, and collect the message boxes instead of showing them."""
@@ -343,8 +409,24 @@ def test_a_missing_package_has_its_own_message(messages, monkeypatch):
     assert messages == ['A package is missing. Follow "Set it up" in the README again.']
 
 
-def test_the_options_of_the_window(messages, tmp_path, monkeypatch):
+def test_a_damaged_file_that_is_in_use_stays(messages, tmp_path, monkeypatch):
+    file = tmp_path / "data" / "study.sqlite"
+    file.parent.mkdir()
+    file.write_bytes(b"not a database")
+    monkeypatch.setattr(native, "ask", lambda question: True)
+    with file.open("rb"):
+        main_module.main()
+    assert messages == [LOCKED]
+    assert file.read_bytes() == b"not a database"
+    assert "DataFileError" in (tmp_path / "data" / "errors.log").read_text()
+
+
+@pytest.mark.parametrize("theme", ["late-night", "daylight"])
+def test_the_options_of_the_window(messages, tmp_path, monkeypatch, theme):
     """Without opening one. Nobody would notice in the real window if one of them was wrong."""
+    (tmp_path / "data").mkdir()
+    with closing(Data(tmp_path / "data" / "study.sqlite")) as data:
+        set_theme(data, theme)
     shown, started = [], []
     window = SimpleNamespace(events=SimpleNamespace(shown=threading.Event()))
     monkeypatch.setattr(webview, "create_window", lambda *a, **b: shown.append((a, b)) or window)
@@ -357,11 +439,13 @@ def test_the_options_of_the_window(messages, tmp_path, monkeypatch):
     assert re.fullmatch(r"http://127\.0\.0\.1:\d+/[\w-]{43}/", address)
     assert options["min_size"] == (380, 480)
     assert options["text_select"] and options["zoomable"]
-    assert options["background_color"] == THEMES[main_module.THEME][0]
+    assert options["background_color"] == THEMES[theme][0]
     storage = str(tmp_path / "data" / "webview")
     assert started == [
         {"icon": str(main_module.ICON), "private_mode": False, "storage_path": storage}
     ]
+    # SQLite removes its extra files when the last connection is closed.
+    assert [file.name for file in (tmp_path / "data").iterdir()] == ["study.sqlite"]
 
 
 def test_a_second_start_shows_nothing(messages, monkeypatch):

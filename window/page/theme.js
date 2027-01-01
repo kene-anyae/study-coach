@@ -1,13 +1,13 @@
 // The themes. Each one is two colors and a picture, and everything else is calculated from them:
 // first the palette with colors that can be read, then the picture behind the page.
 
-const THEMES = {
-  "late-night": { background: "#12141f", accent: "#6f86ff", picture: "city" },
-  ember: { background: "#1b1113", accent: "#ff5a4f", picture: "peaks" },
-  "pure-black": { background: "#000000", accent: "#f4f4f4", picture: "eclipse" },
-  daylight: { background: "#ffffff", accent: "#1f5eff", picture: "clouds" },
-  sakura: { background: "#ffeef2", accent: "#c92a5f", picture: "petals" },
-  "deep-sea": { background: "#06222b", accent: "#35d0ba", picture: "depths" },
+export const THEMES = {
+  "late-night": { title: "Late night", background: "#12141f", accent: "#6f86ff", picture: "city" },
+  ember: { title: "Ember", background: "#1b1113", accent: "#ff5a4f", picture: "peaks" },
+  "pure-black": { title: "Pure black", background: "#000000", accent: "#f4f4f4", picture: "eclipse" },
+  daylight: { title: "Daylight", background: "#ffffff", accent: "#1f5eff", picture: "clouds" },
+  sakura: { title: "Sakura", background: "#ffeef2", accent: "#c92a5f", picture: "petals" },
+  "deep-sea": { title: "Deep sea", background: "#06222b", accent: "#35d0ba", picture: "depths" },
 };
 
 const WHITE = "#ffffff";
@@ -528,11 +528,13 @@ function pause() {
   return new Promise((resolve) => setTimeout(resolve));
 }
 
-/** Draw a picture on the whole page. It is shown when it is complete, or never if `isOld()`. */
-async function drawPicture(canvas, picture, palette, isOld) {
-  const columns = Math.ceil(innerWidth / POINT_SIZE);
-  const rows = Math.ceil(innerHeight / POINT_SIZE);
-  const lightAt = innerWidth < 760 ? 0.7 : 0.76; // the moon's place, from 0 (left) to 1 (right)
+/**
+ * Draw a picture for a place with this width and height. `lightAt` is the moon's place, from 0
+ * (left) to 1 (right). It is shown when it is complete, or never if `isOld()`.
+ */
+async function drawPicture(canvas, picture, palette, { width, height, lightAt }, isOld) {
+  const columns = Math.ceil(width / POINT_SIZE);
+  const rows = Math.ceil(height / POINT_SIZE);
   const size = Math.min(1, (1.35 * columns) / rows);
   const image = new ImageData(columns, rows);
   // One number for each point, with the bytes alpha, blue, green and red.
@@ -562,8 +564,6 @@ async function drawPicture(canvas, picture, palette, isOld) {
 
   canvas.width = columns;
   canvas.height = rows;
-  canvas.style.width = `${columns * POINT_SIZE}px`;
-  canvas.style.height = `${rows * POINT_SIZE}px`;
   canvas.getContext("2d").putImageData(image, 0, 0);
 }
 
@@ -601,5 +601,21 @@ export function applyTheme() {
   const wanted = `${page.dataset.theme} ${innerWidth} ${innerHeight}`;
   if (wanted === drawn) return;
   drawn = wanted;
-  drawPicture(document.getElementById("scene"), picture, palette, () => wanted !== drawn);
+  const scene = document.getElementById("scene");
+  scene.style.zoom = POINT_SIZE;
+  const size = { width: innerWidth, height: innerHeight, lightAt: innerWidth < 760 ? 0.7 : 0.76 };
+  drawPicture(scene, picture, palette, size, () => wanted !== drawn);
+}
+
+/** Draw the small picture of a theme for the settings, with the color of its buttons. */
+export function drawTile(canvas, name) {
+  const { background, accent, picture } = THEMES[name];
+  const palette = makePalette(background, accent);
+  const { accentLow, accentHigh } = palette;
+  canvas.parentElement.style.setProperty(
+    "--tile-button",
+    `linear-gradient(120deg, ${accentLow}, ${accent} 52%, ${accentHigh})`,
+  );
+  const size = { width: 320, height: 190, lightAt: 0.7 }; // style.css makes it fit
+  drawPicture(canvas, picture, palette, size, () => !canvas.isConnected);
 }

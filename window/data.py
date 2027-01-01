@@ -89,10 +89,13 @@ MESSAGES = {
     "invalid": "This did not work, and it is not your fault. Close Study Coach and open it again.",
     "empty_answer": 'Write something first, or choose "I don\'t know".',
     "answer_too_long": "That is too long. Use at most 2,000 characters.",
+    "forbidden": "This is not for you.",
     "not_found": "This is not there any more.",
     "topic_exists": "You already have notes for this topic.",
     "not_now": "This question has moved on.",
+    "too_large": "The notes are too large. Use at most 1,000,000 bytes.",
     "not_saved": "This could not be saved. Your disk may be full. Make some room and try again.",
+    "internal": "Something went wrong. What you have answered is saved. Try again.",
 }
 
 # What the message box says if the file cannot be used.

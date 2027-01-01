@@ -69,13 +69,20 @@ window/
     index.html         header, main, navigation, dialog, two places for messages
     style.css          the styles of the mockup
     theme.js           colors and background pictures, taken over from the mockup
-    app.js             screens, buttons, keys
+    app.js             the start, what each button does, keys
+    screens.js         which screen is shown, and the last Home
+    home.js            the HTML of Topics and Progress
+    notes.js           the dialogs for adding, replacing and deleting notes
+    settings.js        the dialog for the settings
+    basics.js          esc(), short messages, opening and closing the dialog
+    requests.js        sends the requests
     coach.ico          the icon of the header, in 16, 32, 48 and 256 pixels
     fonts/             atkinson-400.woff2, atkinson-700.woff2, gabarito.woff2, two licenses
 tests/
+  conftest.py          the browser and the page for test_window_page*.py
   window_fakes.py      FakeModel, and helpers for several test files
   window_crash_child.py   one run in its own process, for the crash tests
-  test_window_*.py     one file for each file above, and test_window_page.py for the page
+  test_window_*.py     one file for each file above, and test_window_page*.py for the page
 ```
 
 The new tests stay directly in `tests`, because pytest needs different file names there. `pytest -k window` runs only them.
@@ -668,17 +675,21 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10" |
 | Card of a topic | At the bottom a link "Delete this topic" |
 | First start | The second point says "Read the part once, then answer one question at a time." |
+| Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
+| Long lists | The main button of a topic and "Add notes" stay in view |
 | Sample notes | The button loads `notes/sample.md` and saves it like any other notes |
 | Gone | The note about the mockup, "Jump to a screen", the fonts from Google |
 
-**The questions before something is removed.** They replace the content of the open dialog. Escape and the second button change nothing.
+**The questions before something is removed.** They replace the content of the open dialog. Escape and the second button change nothing. "Cancel" leads back to the notes, so the student can give the topic another name.
 
 | | Title | Text | Buttons |
 |---|---|---|---|
 | Replace | Replace the notes for "Photosynthesis"? | Parts with the same name keep their progress. *If parts are gone:* These parts are not in the new notes. They are removed together with their progress: Calvin cycle. *If a run starts again:* An open round starts again, because its notes have changed: Light reactions. | Replace the notes, Cancel |
 | Delete | Delete "Photosynthesis"? | Its notes, questions and progress are removed from this computer. Your own file is not touched. | Delete this topic, Keep it |
 
-**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.`
+**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` Notes that were not saved are still in the field when the dialog is opened again.
+
+**The order of requests.** Everything that changes or returns what is saved is sent one after the other. So the last click is the one that is saved, and an older reply never replaces a newer one. `notes/read` and `notes/check` can take longer and change nothing. They are sent at once, and only the reply to the newest one is shown.
 
 ### Colors
 
@@ -729,7 +740,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
 - **Every button is off while its request runs.** The server is safe against a second click anyway.
-- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The question is ready.`, and every short message. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
+- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The question is ready.`, and every short message. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
 - **Reduced motion** (`prefers-reduced-motion`): the moving line stands still, and nothing scrolls smoothly.
 - **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color.
 

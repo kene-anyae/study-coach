@@ -1,9 +1,10 @@
 """Helpers that several test files of the window share."""
 
 import threading
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import date
 
+from window.data import Data
 from window.server import CoachServer
 from window.study import (
     answer_question,
@@ -33,9 +34,11 @@ THEMES = {
 
 
 @contextmanager
-def running_server(folder, theme="late-night"):
-    """A real server on a free port. It is stopped at the end of the `with` block."""
-    with CoachServer(folder, theme) as server:
+def running_server(folder, theme=None):
+    """A real server on a free port, with its data. Both end with the `with` block."""
+    with closing(Data(folder / "study.sqlite")) as data, CoachServer(folder, data) as server:
+        if theme is not None:
+            set_theme(data, theme)
         # The usual interval makes each test wait for half a second at its end.
         threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
         yield server
@@ -132,3 +135,8 @@ def finish_run(data, part_id, type, right, today=DAY):
     while study["stage"] == "question" and study["run"]["type"] == type:
         study = take_step(data, study, today, right=study["run"]["position"] < right)
     return study
+
+
+def set_theme(data, theme):
+    with data.transaction() as connection:
+        connection.execute("UPDATE settings SET theme = ?", (theme,))

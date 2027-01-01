@@ -224,7 +224,7 @@ def test_6_high_contrast_has_no_picture_and_one_plain_color(server):
         for setting in [{"contrast": "more"}, {"contrast": "null", "forced_colors": "active"}]:
             page.emulate_media(**setting)
             page.goto(server.url)
-            expect(page.locator("h1")).to_have_text("What do you want to study?")
+            expect(page.locator("h1")).to_have_text("Study from your own notes")
             expect(page.locator("#scene")).to_be_hidden()
             expect(page.locator("body")).to_have_css("--card", "#12141f")
             expect(page.locator("body")).to_have_css("--over", "#12141f")

@@ -1,43 +1,16 @@
 """The page in a real browser: the Edge of Windows, controlled by Playwright."""
 
 import itertools
+from pathlib import Path
 
 import pytest
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import expect
 from window_fakes import THEMES, running_server
 
+from window import topics
+
+PAGE = Path(__file__).parent.parent / "window" / "page"
 COLOR_NAMES = ["--bg", "--blue", "--ink", "--soft", "--link", "--onblue"]
-
-
-@pytest.fixture(scope="module")
-def browser():
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="msedge")
-        yield browser
-        browser.close()
-
-
-@pytest.fixture
-def open_page(browser, tmp_path):
-    """Return a function that opens the page. At the end, no error may be in its console."""
-    context = browser.new_context(reduced_motion="reduce")
-    problems = []
-
-    with running_server(tmp_path) as server:
-
-        def open_page(theme="late-night", width=1100, height=800):
-            server.theme = theme
-            page = context.new_page()
-            page.set_viewport_size({"width": width, "height": height})
-            page.on("console", lambda message: problems.append(message.text))
-            page.on("pageerror", lambda error: problems.append(str(error)))
-            page.goto(server.url)
-            return page
-
-        yield open_page
-        context.close()
-    assert problems == []
-    assert not (tmp_path / "errors.log").exists()
 
 
 def expect_picture(page, width, height):
@@ -66,6 +39,17 @@ def test_colors_and_picture_of_each_theme(open_page, theme):
     expect_picture(page, 380, 700)
 
 
+def test_the_program_and_the_page_have_the_same_themes(open_page):
+    """The window gets its background from topics.py, and the page from theme.js."""
+    in_the_page = open_page().evaluate(
+        """async () => {
+            const { THEMES } = await import(new URL("theme.js", location.href).href);
+            return Object.entries(THEMES).map(([name, theme]) => [name, theme.background]);
+        }"""
+    )
+    assert in_the_page == [list(theme) for theme in topics.THEMES.items()]
+
+
 def test_the_page_loads_only_our_own_files(open_page):
     page = open_page()
     replies = []
@@ -76,7 +60,8 @@ def test_the_page_loads_only_our_own_files(open_page):
         assert page.evaluate("async font => (await document.fonts.load(font)).length", font) == 1
 
     files = [url.removeprefix(page.url) for url, _ in replies]
-    assert {"", "style.css", "app.js", "theme.js"} <= set(files)
+    scripts = {file.name for file in PAGE.glob("*.js")}
+    assert {"", "style.css", "api/home"} | scripts <= set(files)
     assert len([file for file in files if file.startswith("fonts/")]) == 3
     assert not any("://" in file for file in files)
     assert {status for _, status in replies} == {200}
@@ -87,8 +72,10 @@ def test_the_navigation_with_the_keyboard(open_page):
     current = page.locator("nav [aria-current=page]")
     expect(page).to_have_title("Study Coach")
     expect(current).to_have_text("Topics")
-    expect(page.locator("h1")).to_have_text("What do you want to study?")
+    expect(page.locator("h1")).to_have_text("Study from your own notes")
 
+    page.keyboard.press("Tab")
+    expect(page.get_by_role("button", name="Settings")).to_be_focused()
     page.keyboard.press("Tab")
     expect(page.get_by_role("button", name="Topics")).to_be_focused()
     page.keyboard.press("Tab")
