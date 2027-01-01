@@ -12,8 +12,18 @@ from contextlib import suppress
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 from window.data import Data, RequestError
+from window.study import (
+    answer_question,
+    change_grade,
+    get_study,
+    next_question,
+    open_part,
+    start_run,
+    undo_answer,
+)
 from window.topics import (
     check_notes,
     delete_topic,
@@ -83,9 +93,6 @@ STATUS = {
     "internal": 500,
 }
 
-# What the page gets to know about Ollama. Later, this comes from the worker.
-MODEL = {"state": "ready", "title": None, "text": None, "done": None, "total": None}
-
 
 class CoachServer(ThreadingHTTPServer):
     """Listens only on this computer, on a free port that Windows chooses."""
@@ -93,11 +100,12 @@ class CoachServer(ThreadingHTTPServer):
     # With Python's usual value, a second program could listen on our port and get our requests.
     allow_reuse_address = False
 
-    def __init__(self, folder: Path, data: Data) -> None:
-        """`folder` gets errors.log."""
+    def __init__(self, folder: Path, data: Data, worker: Any) -> None:
+        """`folder` gets errors.log. `worker` is the Worker, whose file imports this one."""
         super().__init__(("127.0.0.1", 0), Handler)
         self.folder = folder
         self.data = data
+        self.worker = worker
         self.host = f"127.0.0.1:{self.server_port}"
         # Only the page knows it, so no other program and no web page can use this server.
         self.secret = secrets.token_urlsafe(32)
@@ -266,11 +274,21 @@ def read_fields(body: bytes, **checks: Callable[[object], bool]) -> dict:
 
     It must have exactly the named fields, and each value must pass the check of its field.
     """
+    return check_fields(read_object(body), **checks)
+
+
+def read_object(body: bytes) -> dict:
     try:
         fields = json.loads(body)
     except (ValueError, RecursionError):  # not JSON, or thousands of brackets inside each other
         raise RequestError("invalid") from None
-    if type(fields) is not dict or fields.keys() != checks.keys():
+    if type(fields) is not dict:
+        raise RequestError("invalid")
+    return fields
+
+
+def check_fields(fields: dict, **checks: Callable[[object], bool]) -> dict:
+    if fields.keys() != checks.keys():
         raise RequestError("invalid")
     if not all(is_right(fields[name]) for name, is_right in checks.items()):
         raise RequestError("invalid")
@@ -278,11 +296,15 @@ def read_fields(body: bytes, **checks: Callable[[object], bool]) -> dict:
 
 
 # The requests. Each function has the name of its path, gets the body, and returns the reply as a
-# dictionary or raises RequestError.
+# dictionary or raises RequestError. open_ and next_ have a line at the end, because Python has
+# functions of its own with these names.
+#
+# After everything that can give the worker something to do, it is woken. It would notice it by
+# itself too, but only after some seconds.
 
 
 def home(server: CoachServer, body: bytes) -> dict:
-    return get_home(server.data, MODEL, date.today())
+    return get_home(server.data, server.worker.model_state(), date.today())
 
 
 def settings(server: CoachServer, body: bytes) -> dict:
@@ -294,7 +316,9 @@ def settings(server: CoachServer, body: bytes) -> dict:
         reviews=is_yes_or_no,
         theme=is_text,
     )
-    return save_settings(server.data, MODEL, date.today(), **fields)
+    reply = save_settings(server.data, server.worker.model_state(), date.today(), **fields)
+    server.worker.wake()
+    return reply
 
 
 def notes_read(server: CoachServer, body: bytes) -> dict:
@@ -308,12 +332,84 @@ def notes_check(server: CoachServer, body: bytes) -> dict:
 
 def notes_save(server: CoachServer, body: bytes) -> dict:
     fields = read_fields(body, text=is_text, source=is_text_or_null, replace=is_yes_or_no)
-    return save_notes(server.data, MODEL, date.today(), **fields)
+    reply = save_notes(server.data, server.worker.model_state(), date.today(), **fields)
+    server.worker.wake()
+    return reply
 
 
 def topics_delete(server: CoachServer, body: bytes) -> dict:
     fields = read_fields(body, topic_id=is_id)
-    return delete_topic(server.data, MODEL, date.today(), **fields)
+    return delete_topic(server.data, server.worker.model_state(), date.today(), **fields)
+
+
+def study(server: CoachServer, body: bytes) -> dict:
+    return get_study(server.data, server.worker.model_state(), server.worker.is_stuck())
+
+
+def open_(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, part_id=is_id)
+    reply = open_part(server.data, server.worker.model_state(), **fields)
+    server.worker.wake()
+    return reply
+
+
+def start(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, part_id=is_id, type=is_text)
+    reply = start_run(server.data, server.worker.model_state(), date.today(), **fields)
+    server.worker.wake()
+    return reply
+
+
+def answer(server: CoachServer, body: bytes) -> dict:
+    fields = read_object(body)
+    # One of these three, and which one depends on the kind of question.
+    checks = {"option": is_number, "text": is_text, "dont_know": is_yes_or_no}
+    sent = {name: is_right for name, is_right in checks.items() if name in fields}
+    if len(sent) != 1:
+        raise RequestError("invalid")
+    check_fields(fields, question_id=is_id, **sent)
+    reply = answer_question(server.data, server.worker.model_state(), **fields)
+    server.worker.wake()
+    return reply
+
+
+def undo(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, question_id=is_id)
+    return undo_answer(server.data, server.worker.model_state(), **fields)
+
+
+def grade(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, question_id=is_id, correct=is_yes_or_no)
+    return change_grade(server.data, server.worker.model_state(), **fields)
+
+
+def next_(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, question_id=is_id)
+    reply = next_question(server.data, server.worker.model_state(), date.today(), **fields)
+    server.worker.wake()
+    return reply
+
+
+def model(server: CoachServer, body: bytes) -> dict:
+    return server.worker.model_state()
+
+
+def model_check(server: CoachServer, body: bytes) -> dict:
+    read_fields(body)  # {}
+    server.worker.check_again()
+    return server.worker.model_state()
+
+
+def model_download(server: CoachServer, body: bytes) -> dict:
+    read_fields(body)
+    server.worker.start_download()
+    return server.worker.model_state()
+
+
+def model_stop(server: CoachServer, body: bytes) -> dict:
+    read_fields(body)
+    server.worker.stop_download()
+    return server.worker.model_state()
 
 
 # Every request that is not for a file.
@@ -324,4 +420,15 @@ REQUESTS: dict[tuple[str, str], Callable[[CoachServer, bytes], dict]] = {
     ("POST", "api/notes/check"): notes_check,
     ("POST", "api/notes/save"): notes_save,
     ("POST", "api/topics/delete"): topics_delete,
+    ("GET", "api/study"): study,
+    ("POST", "api/open"): open_,
+    ("POST", "api/start"): start,
+    ("POST", "api/answer"): answer,
+    ("POST", "api/undo"): undo,
+    ("POST", "api/grade"): grade,
+    ("POST", "api/next"): next_,
+    ("GET", "api/model"): model,
+    ("POST", "api/model/check"): model_check,
+    ("POST", "api/model/download"): model_download,
+    ("POST", "api/model/stop"): model_stop,
 }

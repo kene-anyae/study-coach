@@ -7,8 +7,9 @@ import socket
 from pathlib import Path
 
 import pytest
-from window_fakes import MODEL, make_notes, read, running_server
+from window_fakes import MODEL, FakeModel, make_notes, read, reply_to, running_server
 
+from coach.errors import ModelError
 from window import server as server_module
 from window.data import MESSAGES
 from window.server import MAX_BODY_BYTES
@@ -458,6 +459,208 @@ def test_a_request_while_the_disk_is_full(server):
     message = "This could not be saved. Your disk may be full. Make some room and try again."
     assert (status, reply) == (500, {"error": {"code": "not_saved", "message": message}})
     assert read(server.data, "SELECT * FROM topics") == []
+
+
+# A run and the model. What they do in detail is tested with study.py and worker.py.
+
+
+def get(server, path):
+    status, _, content = ask(server, path=path)
+    assert status == 200
+    return json.loads(content)
+
+
+def add_part(server):
+    """Save notes with one part of 11 facts. Return its id."""
+    home = post(server, "api/notes/save", NOTES | {"text": make_notes(Cells=11), "replace": False})
+    return home[1]["topics"][0]["parts"][0]["id"]
+
+
+def let_worker_finish(server):
+    while server.worker.step() == 0:
+        pass
+
+
+def start(server, type="round", **settings):
+    """Start a run whose questions are all written. Return the first one."""
+    post(server, "api/settings", SETTINGS | settings)
+    assert post(server, "api/start", {"part_id": add_part(server), "type": type})[0] == 200
+    let_worker_finish(server)
+    return get(server, "api/study")["run"]["question"]
+
+
+def test_a_whole_round(server):
+    part_id = add_part(server)
+    assert get(server, "api/study")["stage"] == "none"
+
+    status, study = post(server, "api/open", {"part_id": part_id})
+    assert (status, study["stage"], study["part"]["name"]) == (200, "notes", "Cells")
+    status, study = post(server, "api/start", {"part_id": part_id, "type": "round"})
+    assert (status, study["stage"], study["run"]["waiting"]) == (200, "question", "question")
+
+    kinds = []
+    while study["stage"] == "question":
+        let_worker_finish(server)
+        question = get(server, "api/study")["run"]["question"]
+        kinds.append(question["kind"])
+        status, study = post(
+            server, "api/answer", {"question_id": question["id"]} | reply_to(question)
+        )
+        assert status == 200
+        if question["kind"] == "typed":
+            assert study["run"]["waiting"] == "grade"
+            let_worker_finish(server)
+        graded = get(server, "api/study")["run"]["question"]
+        assert (graded["state"], graded["correct"]) == ("graded", True)
+        status, study = post(server, "api/next", {"question_id": question["id"]})
+        assert status == 200
+
+    assert kinds == ["choice"] * 5 + ["typed"] * 5
+    assert (study["result"]["right"], study["result"]["passed"]) == (10, True)
+    [topic] = get_home(server)["topics"]
+    assert topic["parts"][0]["mastered"]
+
+
+def test_undo_and_i_do_not_know(server):
+    question = {"question_id": start(server)["id"]}
+    for _ in range(2):  # the second time there is nothing to do
+        study = post(server, "api/answer", question | {"dont_know": True})[1]
+        assert (study["run"]["question"]["dont_know"], study["run"]["marks"][0]) == (True, "wrong")
+    for _ in range(2):
+        study = post(server, "api/undo", question)[1]
+        assert study["run"]["question"]["state"] == "open"
+
+
+def test_the_student_changes_a_grade(server):
+    question = {"question_id": start(server, kind="typed")["id"]}
+    post(server, "api/answer", question | {"text": "something else"})
+    let_worker_finish(server)
+    assert get(server, "api/study")["run"]["marks"][0] == "wrong"
+    for correct, mark in [(True, "right"), (True, "right"), (False, "wrong")]:
+        status, study = post(server, "api/grade", question | {"correct": correct})
+        assert (status, study["run"]["marks"][0]) == (200, mark)
+
+
+def test_an_answer_with_half_a_smiley_is_no_error(server, tmp_path):
+    question = {"question_id": start(server, kind="typed")["id"]}
+    status, study = post(server, "api/answer", question | {"text": "a \ud83d b"})
+    assert (status, study["run"]["waiting"]) == (200, "grade")
+    assert not (tmp_path / "errors.log").exists()
+
+
+@pytest.mark.parametrize(
+    "path, fields, status, code",
+    [
+        ("open", {"part_id": 99}, 404, "not_found"),
+        ("start", {"part_id": 99, "type": "round"}, 404, "not_found"),
+        ("start", {"part_id": 1, "type": "exam"}, 400, "invalid"),
+        ("answer", {"question_id": 99, "option": 1}, 404, "not_found"),
+        ("answer", {"question_id": 1, "option": 4}, 400, "invalid"),
+        ("answer", {"question_id": 1, "text": "right"}, 400, "invalid"),
+        ("answer", {"question_id": 1, "dont_know": False}, 400, "invalid"),
+        ("answer", {"question_id": 2, "option": 1}, 409, "not_now"),
+        ("undo", {"question_id": 2}, 409, "not_now"),
+        ("grade", {"question_id": 1, "correct": True}, 409, "not_now"),
+        ("next", {"question_id": 1}, 409, "not_now"),
+    ],
+)
+def test_what_a_run_refuses(server, path, fields, status, code):
+    start(server)
+    before = get(server, "api/study")
+    reply = post(server, f"api/{path}", fields)
+    assert (reply[0], reply[1]["error"]["code"]) == (status, code)
+    assert get(server, "api/study") == before
+
+
+@pytest.mark.parametrize("text, code", [(" \n ", "empty_answer"), ("a" * 2001, "answer_too_long")])
+def test_an_answer_that_is_empty_or_too_long(server, text, code):
+    question = {"question_id": start(server, kind="typed")["id"]}
+    reply = post(server, "api/answer", question | {"text": text})
+    assert (reply[0], reply[1]["error"]["code"]) == (400, code)
+
+
+@pytest.mark.parametrize(
+    "path, right, wrong",
+    [
+        ("open", {"part_id": 1}, {"part_id": "1"}),
+        ("start", {"part_id": 1, "type": "round"}, {"type": None}),
+        ("start", {"part_id": 1, "type": "round"}, {"part_id": True}),
+        ("answer", {"question_id": 1}, {}),  # no answer at all
+        ("answer", {"question_id": 1, "option": 1}, {"text": "right"}),  # two of them
+        ("answer", {"question_id": 1, "option": 1}, {"option": True}),
+        ("answer", {"question_id": 1, "option": 1}, {"option": None}),
+        ("answer", {"question_id": 1, "option": 1}, {"question_id": 2**63}),
+        ("answer", {"question_id": 1, "option": 1}, {"more": 1}),
+        ("answer", {"question_id": 1, "dont_know": True}, {"dont_know": 1}),
+        ("undo", {"question_id": 1}, {"question_id": 1.0}),
+        ("grade", {"question_id": 1, "correct": True}, {"correct": "true"}),
+        ("next", {"question_id": 1}, {"question_id": None}),
+        ("model/check", {}, {"more": 1}),
+        ("model/download", {}, {"more": 1}),
+        ("model/stop", {}, {"more": 1}),
+    ],
+)
+def test_a_wrong_field_in_a_run_changes_nothing(server, path, right, wrong):
+    start(server)
+    before = get(server, "api/study")
+    reply = post(server, f"api/{path}", right | wrong)
+    assert reply == (400, {"error": {"code": "invalid", "message": INVALID}})
+    assert get(server, "api/study") == before
+
+
+@pytest.mark.parametrize(
+    "path, fields",
+    [
+        ("settings", SETTINGS),
+        ("notes/save", NOTES | {"replace": True}),
+        ("open", {"part_id": 1}),
+        ("start", {"part_id": 1, "type": "round"}),
+        ("answer", {"question_id": 1, "dont_know": True}),
+        ("next", {"question_id": 1}),
+        ("model/check", {}),
+    ],
+)
+def test_these_requests_wake_the_worker(server, monkeypatch, path, fields):
+    """Otherwise the student would wait for up to 5 seconds more."""
+    question = {"question_id": start(server)["id"]}
+    if path == "next":
+        post(server, "api/answer", question | {"dont_know": True})
+    woken = []
+    monkeypatch.setattr(server.worker, "wake", lambda: woken.append(path))
+    assert post(server, f"api/{path}", fields)[0] == 200
+    assert woken == [path]
+
+
+def test_the_page_is_told_that_no_good_question_was_found(tmp_path):
+    model = FakeModel()
+    with running_server(tmp_path, model=model) as server:
+        model.bad_questions = 3
+        post(server, "api/start", {"part_id": add_part(server), "type": "round"})
+        let_worker_finish(server)
+        assert get(server, "api/study")["run"]["stuck"]
+
+        assert post(server, "api/model/check", {}) == (200, MODEL)  # "Try again"
+        let_worker_finish(server)
+        run = get(server, "api/study")["run"]
+        assert (run["stuck"], run["waiting"]) == (False, None)
+
+
+def test_the_model_is_downloaded(tmp_path):
+    model = FakeModel()
+    model.problems["check"] = ModelError("", "missing")
+    with running_server(tmp_path, model=model) as server:
+        assert get(server, "api/model")["state"] == "missing"
+        for _ in range(2):  # the second time there is nothing to do
+            status, shown = post(server, "api/model/download", {})
+            assert (status, shown["state"], shown["done"]) == (200, "downloading", 0)
+        for _ in range(2):
+            status, shown = post(server, "api/model/stop", {})
+            assert (status, shown["state"]) == (200, "missing")
+
+        post(server, "api/model/download", {})
+        let_worker_finish(server)
+        assert get(server, "api/model") == MODEL
+        assert get_home(server)["model"] == MODEL
 
 
 def test_every_error_has_a_status_and_a_message():
