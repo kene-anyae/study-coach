@@ -35,9 +35,9 @@ MORE_LICENSES = PROJECT / "tools" / "licenses"
 
 FONTS = {"Atkinson Hyperlegible": "atkinson-OFL.txt", "Gabarito": "gabarito-OFL.txt"}
 
-# PyInstaller takes along every package that is mentioned somewhere. These two are large, and
-# nothing in the window uses them: pytest helps to test LangSmith, and setuptools to build cffi.
-NOT_USED = ["pytest", "setuptools"]
+# PyInstaller takes along every package that is mentioned somewhere. These are large, and nothing
+# in the window uses them: pytest/_pytest and pygments help to test LangSmith, setuptools builds cffi.
+NOT_USED = ["pytest", "_pytest", "pygments", "setuptools"]
 
 MUST_BE_IN = {"window", "coach", "webview", "httpx", "ollama", "pydantic", "langchain_ollama"}
 MUST_NOT_BE_IN = {"exercises", "tests", "langgraph", "playwright", *NOT_USED}
