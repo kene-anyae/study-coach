@@ -284,6 +284,7 @@ def test_a_typed_answer_its_grade_and_changing_it(open_page, server, expected_er
     for text, message in [("  ", 'Write something first, or choose "I don\'t know".'),
                           ("x" * 2001, "That is too long. Use at most 2,000 characters.")]:
         field(page).fill(text)
+        page.clock.run_for(500)  # otherwise, this is the second click of a double click
         button(page, "Check my answer").click()
         expect(toast(page)).to_have_text(message)
         expect(field(page)).to_have_value(text)
@@ -305,8 +306,7 @@ def test_a_typed_answer_its_grade_and_changing_it(open_page, server, expected_er
     expect(button(page, "Next question")).to_be_focused()
 
     button(page, "I was right, change the grade").click()
-    expect(verdict).to_have_text("Correct From your notes Cells fact number 1 "
-                                 "Your notes say it like this.", use_inner_text=True)
+    expect(verdict).to_have_text("Correct From your notes Cells fact number 1", use_inner_text=True)
     expect(page.locator(".marks .right")).to_have_count(1)
     expect(button(page, "Next question")).to_be_focused()
     button(page, "Count it as wrong").click()
@@ -881,7 +881,7 @@ def each_stage(page, server, model, text):
     def show():
         write_everywhere(server, text)
         with page.expect_response("**/api/study"):
-            button(page, "Question").click()
+            button(page, "Question").press("Enter")  # the next click there would be a double click
         let_the_page_work(page)
 
     open_part(data, MODEL, part)

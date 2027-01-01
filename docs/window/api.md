@@ -271,7 +271,7 @@ The part that was opened last. The page sends this every half second while `wait
 | `right_option` | null | null | 0 to 3 for a choice |
 | `answer`, `sentence` | null | null | The right answer, and the fact from the notes |
 | `reason` | null | null | For a choice: why the picked option is wrong. null if it is right, or after "I don't know" |
-| `feedback` | null | null | For a typed answer: what the model wrote. null after "I don't know" |
+| `feedback` | null | null | For a typed answer: what the model wrote. null after "I don't know", and when the student has changed the grade |
 
 So the page never knows the right answer before the student has answered. A choice is never `grading`.
 

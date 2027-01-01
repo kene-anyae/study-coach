@@ -60,6 +60,7 @@ Your topics and your progress are in the folder `%LOCALAPPDATA%\StudyCoach`. Not
 |---|---|
 | The terminal says that `python` was not found | Close it and open it again. If that does not help, install Python again, and tick the box for the PATH |
 | "Study Coach is not set up yet" or "A package is missing" | Do steps 3 and 4 again |
+| The window stays empty for more than a minute | Close it and open Study Coach again. The part of Windows that shows the page sometimes gets stuck while it starts |
 | The window says that Ollama is not running | Open Ollama from the Start menu. The window finds it by itself |
 | The first question takes long | The model is loading, which can take a minute. Without a graphics card, every question takes longer |
 

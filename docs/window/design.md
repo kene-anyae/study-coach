@@ -214,7 +214,7 @@ Each line is one transaction.
 | The student answers | `given`. For a choice and for "I don't know" also `correct` |
 | The model has graded | `correct` and `feedback`, only if `correct` is still NULL |
 | "That was a misclick" | `given` and `correct` are NULL again |
-| The student changes the grade | `correct` gets the given value. The request says the value, not "the other one" |
+| The student changes the grade | `correct` gets the given value. The request says the value, not "the other one". If it is a new value, `feedback` is NULL from then on, because it gives the reason for the other grade |
 | "Next question" | `position` plus 1. On the last question also the result of the part, or after a practice the new round |
 
 **Why nothing is counted twice.** There is no counter. "7 of 10" is always counted from the questions of the round. And every request names the question it is about, so a second click or a repeated request finds that the work is done and changes nothing. The exact answers are in [api.md](api.md#a-request-that-comes-twice).
