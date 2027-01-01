@@ -35,6 +35,10 @@ webview.settings["REMOTE_DEBUGGING_PORT"] = 0
 runpy.run_module("window", run_name="__main__")
 """
 
+# Seconds. WebView2 is slow when it runs for the first time on a computer, and every run on GitHub
+# is a first time. There it took 6 to 16 seconds until the page was there, and later 1 to 2.
+FIRST_START = 60
+
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 gdi32 = ctypes.WinDLL("gdi32")
@@ -186,7 +190,7 @@ class Program:
 
     def wait_for_window(self):
         """Return the handle of its window, which must be the only one."""
-        wait_until(self.windows, 20)
+        wait_until(self.windows, FIRST_START)
         [(window, title)] = self.windows()
         assert title == "Study Coach"
         return window
@@ -245,7 +249,7 @@ def read_port(file):
             pages = json.load(answer)
     except OSError, IndexError:
         return None
-    return port if any(page["url"].startswith("http://127.0.0.1:") for page in pages) else None
+    return port if any(page["title"] == "Study Coach" for page in pages) else None
 
 
 @needs_desktop
@@ -257,7 +261,7 @@ def test_the_real_window(tmp_path):
     with Program(["-c", WINDOW_WITH_A_PORT], data) as first:
         window = first.wait_for_window()
         assert user32.SendMessageW(window, WM_GETICON, 1, None)
-        port = wait_until(lambda: read_port(port_file), 20)
+        port = wait_until(lambda: read_port(port_file), FIRST_START)
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
@@ -287,7 +291,7 @@ def test_the_real_window(tmp_path):
 def test_nothing_is_left_if_the_program_is_killed(tmp_path):
     with Program(["Study Coach.pyw"], tmp_path) as program:
         window = program.wait_for_window()
-        wait_until(lambda: shows_picture(window), 20)
+        wait_until(lambda: shows_picture(window), FIRST_START)
         process = wintypes.DWORD()
         user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(process))
         os.kill(process.value, 9)
