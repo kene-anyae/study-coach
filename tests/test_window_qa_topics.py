@@ -639,7 +639,8 @@ def assert_the_buttons_of_the_dialog_are_in_view(page):
     expect(button(page, "Close")).to_be_in_viewport(ratio=1)
 
     # Nothing of what scrolls shines through beside them, and the field for the text is not smaller.
-    strip, last = page.locator(".dialog-buttons").bounding_box(), button(page, "Close").bounding_box()
+    strip = page.locator(".dialog-buttons").bounding_box()
+    last = button(page, "Close").bounding_box()
     right = last["x"] + last["width"] + 2
     rest = strip["x"] + strip["width"] - right - 2
     assert count_colors(page, right, last["y"], rest, last["height"]) == 1

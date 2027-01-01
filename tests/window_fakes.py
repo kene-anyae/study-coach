@@ -156,7 +156,7 @@ def type_notes(page, text):
 
 @contextmanager
 def hold(page, path):
-    """Let the request for this path wait that is sent in the `with` block. Its route is in the list."""
+    """Hold the request for this path that the `with` block sends. Its route is in the list."""
     waiting = []
     page.route(f"**/{path}", waiting.append, times=1)
     with page.expect_request(f"**/{path}"):
