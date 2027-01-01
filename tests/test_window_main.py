@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 import winreg
 from ctypes import wintypes
 from pathlib import Path
@@ -36,8 +37,9 @@ runpy.run_module("window", run_name="__main__")
 """
 
 # Seconds. WebView2 is slow when it runs for the first time on a computer, and every run on GitHub
-# is a first time. There it took 6 to 16 seconds until the page was there, and later 1 to 2.
-FIRST_START = 60
+# is a first time. There it took 6 to 16 seconds until the page was there. Later it took 1 to 2, and
+# rarely up to 24.
+SLOW_START = 60
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -190,7 +192,7 @@ class Program:
 
     def wait_for_window(self):
         """Return the handle of its window, which must be the only one."""
-        wait_until(self.windows, FIRST_START)
+        wait_until(self.windows, SLOW_START)
         [(window, title)] = self.windows()
         assert title == "Study Coach"
         return window
@@ -229,13 +231,36 @@ def assert_all_end_within_2_seconds(program):
     wait_until(lambda: not program.processes(), 2)
 
 
+def read_message(box):
+    return text_of(user32.GetDlgItem(box, 0xFFFF))  # the number of the text in every message box
+
+
 def read_and_close_message(program):
     """Return the text of the message box that the program shows, and press OK."""
     box = program.wait_for_window()
-    text = text_of(user32.GetDlgItem(box, 0xFFFF))  # the number of the text in every message box
+    text = read_message(box)
     user32.PostMessageW(box, WM_CLOSE, 0, 0)
     assert_all_end_within_2_seconds(program)
     return text
+
+
+def start_window(command, data):
+    """Start the program and return it with its window, as soon as the page can be seen.
+
+    On about 2 of 100 new machines on GitHub, WebView2 itself froze at its start, and the window
+    stayed empty for good. Then we do what the student can do: close it and start again.
+    """
+    for _ in range(3):
+        program = Program(command, data)
+        window = program.wait_for_window()
+        assert read_message(window) == ""  # a message box, and not the window
+        try:
+            wait_until(lambda: shows_picture(window), SLOW_START)
+            return program, window
+        except AssertionError:
+            warnings.warn("The window stayed empty and was started again.", stacklevel=2)
+            program.__exit__()
+    pytest.fail("The window stayed empty three times.")
 
 
 def read_port(file):
@@ -258,10 +283,10 @@ def test_the_real_window(tmp_path):
     data = tmp_path / "data"
     port_file = data / "webview" / "EBWebView" / "DevToolsActivePort"
 
-    with Program(["-c", WINDOW_WITH_A_PORT], data) as first:
-        window = first.wait_for_window()
+    first, window = start_window(["-c", WINDOW_WITH_A_PORT], data)
+    with first:
         assert user32.SendMessageW(window, WM_GETICON, 1, None)
-        port = wait_until(lambda: read_port(port_file), FIRST_START)
+        port = wait_until(lambda: read_port(port_file), 20)
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
@@ -269,7 +294,6 @@ def test_the_real_window(tmp_path):
             expect(page.locator("html")).to_have_attribute("data-theme", "late-night")
             expect(page.locator("h1")).to_have_text("What do you want to study?")
 
-            wait_until(lambda: shows_picture(window), 5)
             user32.ShowWindowAsync(window, SW_MINIMIZE)
             wait_until(lambda: user32.IsIconic(wintypes.HWND(window)), 5)
             with Program(["Study Coach.pyw"], data) as second:
@@ -289,9 +313,8 @@ def test_the_real_window(tmp_path):
 @needs_desktop
 @needs_webview2
 def test_nothing_is_left_if_the_program_is_killed(tmp_path):
-    with Program(["Study Coach.pyw"], tmp_path) as program:
-        window = program.wait_for_window()
-        wait_until(lambda: shows_picture(window), FIRST_START)
+    program, window = start_window(["Study Coach.pyw"], tmp_path)
+    with program:
         process = wintypes.DWORD()
         user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(process))
         os.kill(process.value, 9)
