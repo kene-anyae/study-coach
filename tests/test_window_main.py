@@ -6,13 +6,17 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import winreg
 from ctypes import wintypes
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import webview
 from playwright.sync_api import expect, sync_playwright
+from window_fakes import THEMES
 
 from window import __main__ as main_module
 from window import native
@@ -203,10 +207,12 @@ def shows_picture(window):
 
 
 def wait_until(condition, seconds):
+    """Wait until the function returns something true, and return that."""
     deadline = time.monotonic() + seconds
-    while not condition():
+    while not (result := condition()):
         assert time.monotonic() < deadline, f"This did not happen within {seconds} seconds."
         time.sleep(0.02)
+    return result
 
 
 def assert_all_end_within_2_seconds(program):
@@ -222,6 +228,14 @@ def read_and_close_message(program):
     return text
 
 
+def read_port(file):
+    """Return the port of WebView2 as text, or None as long as it is still writing the file."""
+    try:
+        return file.read_text().split()[0]
+    except OSError, IndexError:
+        return None
+
+
 @needs_desktop
 @needs_webview2
 def test_the_real_window(tmp_path):
@@ -231,8 +245,7 @@ def test_the_real_window(tmp_path):
     with Program(["Study Coach.pyw"], data) as first:
         window = first.wait_for_window()
         assert user32.SendMessageW(window, WM_GETICON, 1, None)
-        wait_until(lambda: port_file.exists() and port_file.read_text(), 20)
-        port = port_file.read_text().split()[0]
+        port = wait_until(lambda: read_port(port_file), 20)
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
@@ -270,7 +283,11 @@ def test_nothing_is_left_if_the_program_is_killed(tmp_path):
 
 
 @needs_desktop
-def test_message_if_the_project_is_not_set_up(tmp_path):
+@pytest.mark.parametrize("is_damaged", [False, True])
+def test_message_if_the_project_is_not_set_up(tmp_path, is_damaged):
+    if is_damaged:
+        (tmp_path / ".venv" / "Scripts").mkdir(parents=True)
+        (tmp_path / ".venv" / "Scripts" / "pythonw.exe").write_bytes(b"x")
     shutil.copy(PROJECT / "Study Coach.pyw", tmp_path)
     (tmp_path / "window").mkdir()
     for name in ["__init__.py", "native.py"]:
@@ -312,8 +329,39 @@ def test_an_error_at_the_start_is_shown_and_logged_without_its_message(
         "Study Coach could not start. Restart the computer and try again.\n\nLookupError"
     ]
     log = (tmp_path / "data" / "errors.log").read_text()
-    line = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d LookupError __main__\.py:\d+ __main__\.py:\d+\n"
-    assert re.fullmatch(line, log)
+    line = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d LookupError __main__\.py:(\d+) __main__\.py:(\d+)\n"
+    last_call, first_call = re.fullmatch(line, log).groups()
+    assert int(last_call) > int(first_call)  # show_window() is below main() in the file
+
+
+def test_a_missing_package_has_its_own_message(messages, monkeypatch):
+    def fail(*arguments):
+        raise ModuleNotFoundError("No module named 'webview'")
+
+    monkeypatch.setattr(main_module, "show_window", fail)
+    main_module.main()
+    assert messages == ['A package is missing. Follow "Set it up" in the README again.']
+
+
+def test_the_options_of_the_window(messages, tmp_path, monkeypatch):
+    """Without opening one. Nobody would notice in the real window if one of them was wrong."""
+    shown, started = [], []
+    window = SimpleNamespace(events=SimpleNamespace(shown=threading.Event()))
+    monkeypatch.setattr(webview, "create_window", lambda *a, **b: shown.append((a, b)) or window)
+    monkeypatch.setattr(webview, "start", lambda **options: started.append(options))
+    main_module.main()
+
+    assert messages == []
+    [((title, address), options)] = shown
+    assert title == "Study Coach"
+    assert re.fullmatch(r"http://127\.0\.0\.1:\d+/[\w-]{43}/", address)
+    assert options["min_size"] == (380, 480)
+    assert options["text_select"] and options["zoomable"]
+    assert options["background_color"] == THEMES[main_module.THEME][0]
+    storage = str(tmp_path / "data" / "webview")
+    assert started == [
+        {"icon": str(main_module.ICON), "private_mode": False, "storage_path": storage}
+    ]
 
 
 def test_a_second_start_shows_nothing(messages, monkeypatch):

@@ -1,18 +1,11 @@
 """The page in a real browser: the Edge of Windows, controlled by Playwright."""
 
+import itertools
+
 import pytest
 from playwright.sync_api import expect, sync_playwright
-from window_fakes import running_server
+from window_fakes import THEMES, running_server
 
-# From docs/window/design.md, "Colors".
-THEMES = [
-    ("late-night", "#12141f", "#6f86ff", "#ffffff", "#d0d0d2", "#a1b0ff", "#000000"),
-    ("ember", "#1b1113", "#ff5a4f", "#ffffff", "#c8c6c6", "#ff8c84", "#000000"),
-    ("pure-black", "#000000", "#f4f4f4", "#ffffff", "#cccccc", "#f4f4f4", "#111111"),
-    ("daylight", "#ffffff", "#1f5eff", "#111111", "#4a4a4a", "#1c4fcf", "#ffffff"),
-    ("sakura", "#ffeef2", "#c92a5f", "#111111", "#4a4647", "#9b244c", "#ffffff"),
-    ("deep-sea", "#06222b", "#35d0ba", "#ffffff", "#c3cacc", "#35d0ba", "#111111"),
-]
 COLOR_NAMES = ["--bg", "--blue", "--ink", "--soft", "--link", "--onblue"]
 
 
@@ -52,18 +45,24 @@ def expect_picture(page, width, height):
     picture = page.locator("#scene")
     expect(picture).to_have_js_property("width", width // 2)
     expect(picture).to_have_js_property("height", height // 2)
+    count_colors = """canvas => {
+        const copy = new OffscreenCanvas(canvas.width, canvas.height);
+        const drawing = copy.getContext("2d", {willReadFrequently: true});
+        drawing.drawImage(canvas, 0, 0);
+        const pixels = drawing.getImageData(0, 0, copy.width, copy.height).data;
+        return new Set(new Uint32Array(pixels.buffer)).size;
+    }"""
+    assert picture.evaluate(count_colors) > 3
 
 
-@pytest.mark.parametrize("theme, background, accent, ink, soft, link, onblue", THEMES)
-def test_colors_and_picture_of_each_theme(
-    open_page, theme, background, accent, ink, soft, link, onblue
-):
+@pytest.mark.parametrize("theme", THEMES)
+def test_colors_and_picture_of_each_theme(open_page, theme):
     page = open_page(theme, width=380, height=700)
     colors = page.evaluate(
         "names => names.map(name => getComputedStyle(document.body).getPropertyValue(name))",
         COLOR_NAMES,
     )
-    assert colors == [background, accent, ink, soft, link, onblue]
+    assert colors == THEMES[theme]
     expect_picture(page, 380, 700)
 
 
@@ -136,3 +135,28 @@ def test_the_page_gets_the_reply_to_a_body_that_is_too_large(browser, tmp_path):
             " (await fetch('api/x', {method: 'POST', body: 'x'.repeat(4000001)})).status"
         )
     assert status == 413
+
+
+@pytest.mark.parametrize("width", [182, 320])
+def test_the_navigation_stays_readable_in_a_very_narrow_page(open_page, width):
+    """The smallest window has 364 pixels. With text at 200 %, 182 of them are left."""
+    page = open_page(width=width, height=480)
+    boxes = [button.bounding_box() for button in page.locator("nav button").all()]
+    for button in page.locator("nav button").all():
+        assert button.evaluate("button => button.scrollWidth <= button.clientWidth")
+    for box, other in itertools.combinations(boxes, 2):
+        is_beside = box["x"] + box["width"] <= other["x"]
+        is_above = box["y"] + box["height"] <= other["y"]
+        assert is_beside or is_above
+    assert page.evaluate("document.documentElement.scrollWidth") <= width
+
+
+def test_high_contrast_still_shows_the_current_screen(open_page):
+    page = open_page()
+    page.emulate_media(forced_colors="active")
+    borders = [
+        button.evaluate("button => parseFloat(getComputedStyle(button).borderBottomWidth)")
+        for button in page.locator("nav button").all()
+    ]
+    assert borders[0] >= 2
+    assert borders[1:] == [0, 0]

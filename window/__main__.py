@@ -33,6 +33,9 @@ def main() -> None:
             return  # a window is open already, and comes to the front now
         delete_long_log(folder / "errors.log")
         show_window(folder, event)
+    except ModuleNotFoundError as error:
+        log_error(folder, error)
+        native.show_message('A package is missing. Follow "Set it up" in the README again.')
     except Exception as error:
         log_error(folder, error)
         native.show_message(

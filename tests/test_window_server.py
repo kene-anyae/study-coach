@@ -255,6 +255,26 @@ def test_an_error_in_our_code(server, requests, tmp_path):
     assert re.fullmatch(line, log)
 
 
+def test_a_body_that_stops_in_the_middle_does_nothing(server, requests, tmp_path):
+    received = []
+    requests["POST", "api/test"] = lambda body: received.append(body) or {}
+    with socket.create_connection(server.server_address, timeout=10) as page:
+        own_address = f"127.0.0.1:{server.server_port}"
+        page.sendall(
+            f"POST /{server.secret}/api/test HTTP/1.1\r\nHost: {own_address}\r\n"
+            f"Origin: http://{own_address}\r\nContent-Length: 1000\r\n\r\nabc".encode()
+        )
+        page.shutdown(socket.SHUT_WR)
+        assert page.recv(1000) == b""
+    assert received == []
+    assert not (tmp_path / "errors.log").exists()
+
+
+def test_a_body_without_a_length_is_refused(server, requests):
+    requests["POST", "api/test"] = lambda body: {}
+    assert ask(server, "POST", "api/test", Transfer_Encoding="chunked")[0] == 400
+
+
 def test_an_error_gets_its_reply_even_if_it_cannot_be_logged(server, requests, tmp_path):
     requests["GET", "api/test"] = lambda body: 1 / 0
     (tmp_path / "errors.log").mkdir()

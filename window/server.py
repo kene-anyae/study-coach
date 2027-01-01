@@ -109,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
             reply = self.find_reply()
         except RequestError as error:
             reply = error_reply(error.code)
+        except ConnectionError:
+            raise  # the page is gone, see handle_error()
         except Exception as error:
             log_error(self.server.folder, error)
             reply = error_reply("internal")
@@ -158,6 +160,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def read_body(self) -> bytes:
         """Return the body. If it is too large, nothing of it is read."""
+        if "Transfer-Encoding" in self.headers:  # a body without a length. Our page sends none
+            raise RequestError("invalid")
         try:
             length = int(self.headers.get("Content-Length", 0))
         except ValueError:
@@ -166,7 +170,10 @@ class Handler(BaseHTTPRequestHandler):
             raise RequestError("invalid")
         if length > MAX_BODY_BYTES:
             raise RequestError("too_large")
-        return self.rfile.read(length)
+        body = self.rfile.read(length)
+        if len(body) < length:
+            raise ConnectionAbortedError("The page has stopped in the middle of the body.")
+        return body
 
     def throw_away_body(self) -> None:
         """Read a body that is too large in small pieces, until the page closes the connection.

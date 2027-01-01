@@ -202,6 +202,16 @@ main > * {
   margin-inline: auto;
 }
 
+/* A very narrow window, for example with large text: no icons, and a second line if needed. */
+@media (max-width: 330px) {
+  nav {
+    grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  }
+  nav svg {
+    display: none;
+  }
+}
+
 /* On a wide window the navigation is at the top, next to the header. */
 @media (min-width: 760px) {
   #app {
@@ -791,5 +801,9 @@ legend {
   :root { /* !important, because theme.js sets these two directly on the page */
     --card: var(--bg) !important;
     --over: var(--bg) !important;
+  }
+  /* Windows removes backgrounds and shadows here, but it keeps borders. */
+  nav button[aria-current=page] {
+    border-bottom: 3px solid var(--link);
   }
 }

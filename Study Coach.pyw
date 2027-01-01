@@ -8,7 +8,7 @@ from window.native import show_message
 PROJECT = Path(__file__).parent
 PYTHON = PROJECT / ".venv" / "Scripts" / "pythonw.exe"
 
-if PYTHON.is_file():
+try:
     subprocess.Popen([PYTHON, "-m", "window"], cwd=PROJECT)
-else:
+except OSError:  # this Python is missing or damaged
     show_message('Study Coach is not set up yet. Follow "Set it up" in the README.')

@@ -111,7 +111,7 @@ function makePalette(background, accent) {
     isDark ? 62 : 40, 2, -2,
     (share) => mix(background, accent, share),
     (color) => extremes(tonesOf(background, near, color, isDark))
-      .every((tone) => contrast(ink, tone) >= (color === background ? 0 : 7.5)),
+      .every((tone) => contrast(ink, tone) >= 7.5),
     background,
   );
   const tones = tonesOf(background, near, far, isDark);
