@@ -4,6 +4,7 @@ import http.client
 import json
 import re
 import socket
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from window_fakes import MODEL, FakeModel, make_notes, read, reply_to, running_s
 from coach.errors import ModelError
 from window import server as server_module
 from window.data import MESSAGES
-from window.server import MAX_BODY_BYTES
+from window.server import MAX_BODY_BYTES, CoachServer
 
 PROJECT = Path(__file__).parent.parent
 PAGE = PROJECT / "window" / "page"
@@ -122,6 +123,15 @@ def test_the_icon_has_all_four_sizes():
     count = content[4]
     # One entry has 16 bytes, and its first one is the width. 0 means 256.
     assert [content[6 + 16 * i] for i in range(count)] == [16, 32, 48, 0]
+
+
+def test_no_file_is_refused_if_the_program_is_busy(tmp_path):
+    """The page loads many files at once. Without one of its scripts, the window stays empty."""
+    with CoachServer(tmp_path, data=None, worker=None) as server:  # it does not answer yet
+        address = ("127.0.0.1", server.server_port)
+        for _ in range(20):
+            with closing(socket.create_connection(address, timeout=10)):
+                pass
 
 
 @pytest.mark.parametrize("font", ["atkinson", "gabarito"])

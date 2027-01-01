@@ -102,6 +102,9 @@ class CoachServer(ThreadingHTTPServer):
 
     # With Python's usual value, a second program could listen on our port and get our requests.
     allow_reuse_address = False
+    # The page loads many files at once. With the usual 5, Windows refuses some of them if the
+    # computer is busy. Without one of its scripts, the window stays empty.
+    request_queue_size = 64
 
     def __init__(self, folder: Path, data: Data, worker: Any) -> None:
         """`folder` gets errors.log. `worker` is the Worker, whose file imports this one."""
