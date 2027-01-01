@@ -4,7 +4,7 @@ A ZIP file with Study Coach for somebody who has no Python. It is built and trie
 
 ## Build it
 
-Do the steps of "Set it up" in the [README](../../README.md) first. Then, in the project folder:
+Get the project with `git clone`, and not as a ZIP file, because the build asks Git whether a file was changed. Do the other steps of "Set it up" in the [README](../../README.md). Then, in the project folder:
 
 ```powershell
 .venv\Scripts\python -m tools.build_package
@@ -12,7 +12,9 @@ Do the steps of "Set it up" in the [README](../../README.md) first. Then, in the
 
 It takes about a minute and makes `package\Study Coach.zip`. Git ignores the folder `package`, and every build begins by deleting it. The first time, the command also installs PyInstaller, in the version of `requirements-package.txt`.
 
-Warnings about `pycparser` and `tzdata` are normal. If something is wrong with the package, the last line says what, and there is no ZIP.
+Warnings about `pycparser` and `tzdata` are normal. If one of [the checks](#what-the-build-checks) finds something, the last line says what, and there is no ZIP.
+
+**The checks do not notice everything.** If PyInstaller forgets a file that a package needs, the ZIP still looks ready. So after every build, and before anybody gets it: extract the ZIP into another folder, start the program there, and do one whole round.
 
 ## What is in it
 
@@ -21,7 +23,7 @@ Warnings about `pycparser` and `tzdata` are normal. If something is wrong with t
 | `Study Coach.exe` | The program. It starts `tools/start_package.py`, and that starts the window |
 | `Study Coach.exe.config` | Without it, the window does not open after a download. See [design.md](design.md#the-package) |
 | `_internal` | Python, the packages, the page, the sample notes, and `files.json`, a list of all files with their sizes |
-| `licenses` | The license texts of Python, of all 43 packages, of Microsoft's WebView2 files and of the two fonts |
+| `licenses` | 52 files with license texts: for Study Coach, Python, 4 libraries inside of Python, 43 packages, Microsoft's WebView2 files and the two fonts |
 
 The ZIP has 23 MB and the folder 42 MB:
 
@@ -41,11 +43,17 @@ pytest, Pygments and setuptools are left out, which saves 5 MB. Nothing in the w
 
 It stops with a message if
 
-- the license text of a package is missing. Two packages come without one, so theirs are in `tools/licenses`
+- one of the files that go into the package is not as in the last commit. So nobody gives away their own notes in `notes/sample.md` by mistake
+- a license text is missing. Those that do not come along by themselves are in `tools/licenses`
 - a file of the page is missing
 - there are notes other than `notes/sample.md`, or files in which the coach saves something
-- a file has the name of your Windows account or a folder of your computer in it. It also looks into the program and into ZIP files. If your account has a usual name such as `thomas`, it can find a stranger with that name in a package. The message says where
+- your home folder, the project folder or the folder of Python is named in one of the files. It also looks into the program and into ZIP files
+- the name of your Windows account is in our own files. In the files of others it would find strangers with the same name
 - a package that the window needs is missing, or the exercises, the tests or LangGraph got in
+
+**If it stops because of your account's name:** our own code also has usual words in it. With an account that is named `user`, `max`, `student` or `test`, the build always stops. Use an account with another name.
+
+**On GitHub** the build would stop too. The home folder there is `C:\Users\runneradmin`, and that is named in the downloaded file `_pydantic_core`, because its makers build it on GitHub.
 
 ## The first start
 
@@ -55,7 +63,7 @@ It stops with a message if
 
 | If a file is missing or damaged | What the student sees |
 |---|---|
-| Nearly every file, for example because a virus scanner took it away | `A file of Study Coach is missing or damaged`, its name, and that the ZIP has to be extracted again |
+| Nearly every file, also `files.json`, for example because a virus scanner took it away | `A file of Study Coach is missing or damaged`, its name, and that the ZIP has to be extracted again |
 | The whole folder `_internal`, for example because only the program was dragged out of the ZIP | A message of PyInstaller: `Failed to load Python DLL` |
 | One of the few files that Python needs for its own start | A message of PyInstaller with technical words |
 
@@ -65,7 +73,7 @@ On 2027-01-01 on one laptop with Windows 11, while other programs were running. 
 
 | Check | Result |
 |---|---|
-| ZIP with `ZoneId=3`, extracted by the Explorer | All 165 files have the mark. The window opens with its page |
+| ZIP with `ZoneId=3`, extracted by the Explorer | All files have the mark. The window opens with its page |
 | The marked `Study Coach.exe` opened by the Explorer, like a double click | The message of SmartScreen, as above. It was closed, and the starts below did not go through the Explorer |
 | A round of 5 questions with `qwen3.5:4b` and the sample notes | 3 choices and 2 typed answers, 5 of 5, "Mastered". No `errors.log` |
 | Two starts at once | One window. A later start ends after 0.3 seconds and brings the minimized window back |

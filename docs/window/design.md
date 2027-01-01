@@ -90,7 +90,7 @@ tests/
 
 The new tests stay directly in `tests`, because pytest needs different file names there. `pytest -k window` runs only them.
 
-The package needs three more: `tools/build_package.py` builds and checks it, `tools/start_package.py` is its start, and `tools/licenses` has the license texts that two packages do not bring along.
+The package needs three more: `tools/build_package.py` builds and checks it, `tools/start_package.py` is its start, and `tools/licenses` has the license texts that do not come along by themselves.
 
 `coach/` changes in two files, see [Changes in the terminal version](#changes-in-the-terminal-version).
 
@@ -807,7 +807,7 @@ It is built and tried, but not released. How to build it, what is in it and all 
 
 **Another start.** `window/__main__.py` cannot be the start of the package itself. PyInstaller would put it beside the folder `window`, where it does not find its icon, and `errors.log` would miss its lines. So `tools/start_package.py` starts it in the same way as `python -m window`. Before that, it compares all files with the list `files.json` of the build. If a virus scanner has taken one away, the page could stay empty, or the worker could fail again and again without a message.
 
-**The licenses** ask for their texts to come along. The build finds the package of every module in the program and copies its license texts.
+**The licenses** ask for their texts to come along. The build finds the package of every module in the program and copies its license texts. Python and pywebview also bring files of others without their licenses, such as OpenSSL. Those texts are in `tools/licenses`.
 
 **One more file is needed**, next to `Study Coach.exe` and named `Study Coach.exe.config`:
 
