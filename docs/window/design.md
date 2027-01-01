@@ -70,8 +70,11 @@ window/
     style.css          the styles of the mockup
     theme.js           colors and background pictures, taken over from the mockup
     app.js             the start, what each button does, keys
-    screens.js         which screen is shown, and the last Home
+    screens.js         which screen is shown, the last replies, and asking again
     home.js            the HTML of Topics and Progress
+    study.js           the HTML of the Question screen, and what a screen reader says there
+    run.js             what the buttons of a run do
+    model.js           the messages about Ollama and the download
     notes.js           the dialogs for adding, replacing and deleting notes
     settings.js        the dialog for the settings
     basics.js          esc(), short messages, opening and closing the dialog
@@ -580,7 +583,7 @@ class LocalModel:
 | `not_running` | **Ollama is not running.** Open Ollama from the Start menu. Study Coach then finds it by itself. | Check again |
 | `not_ollama` | **Another program is in the way.** It uses the place where Ollama should answer (port 11434). Close that program, or restart Ollama. | Check again |
 | `missing` | **One download is left.** The coach needs a language model that runs on this computer. It has 3.3 GB and is downloaded once. | Download 3.3 GB. If `done` is not null: Go on with the download |
-| `downloading` | **Downloading the model.** 1.2 of 3.3 GB. You can add notes in the meantime. If you stop or close the window, it goes on from here next time. | Stop |
+| `downloading` | **Downloading the model.** 1.2 of 3.3 GB. You can add notes in the meantime. If you stop or close the window, it goes on from here next time. | Stop the download |
 | `trouble` | **The coach has a problem.** One of the texts below. Your answers are saved. | Try again |
 
 | Reason for `trouble` | Text |
@@ -670,6 +673,8 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | After a round that was not enough | The same page, with "What went wrong" and the missed questions above the notes, and no practice |
 | After a choice | The right option is marked, and the option that was picked has its reason in small text. Below the options: "From your notes" and the sentence. The other two options get no reason |
 | After a typed answer | The grade, the right answer if it was wrong, "From your notes" and the sentence, then the model's explanation in small text |
+| The name of the part | At the top left of the card, as in the mockup. It is the `h1` of the notes, the question and the result |
+| Before a round | The button says "Start a fresh round" only after a round that was not enough |
 | Question, with nothing open | "No question open" as in the mockup. "Go on" leads to the first part with a review today, otherwise to the next part of the topic that was used last |
 | "I don't know" | "Here is the answer", the right answer and the sentence. For a choice, "That was a misclick" works. For a typed question there is no button to change the grade |
 | A question is not ready | The moving line, and "The coach is writing your question. The first one can take a minute." |
@@ -693,7 +698,11 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 
 **The order of requests.** Everything that changes or returns what is saved is sent one after the other. So the last click is the one that is saved, and an older reply never replaces a newer one. `notes/read` and `notes/check` can take longer and change nothing. They are sent at once, and only the reply to the newest one is shown.
 
-**Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
+**Asking again.** The page waits for a reply before it asks the next time, so a slow program never gets more than one such request. If there is no reply, the page says so once and goes on asking.
+
+**An older page.** Before a part is opened, the page asks for Home, because the day or the topics can have changed. After `not_now` and `not_found` it shows what is there now, without a message. What the student has typed stays in the page until the window is closed, also after a look at another screen.
+
+**Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. In the same way, a reply about a run never brings the Question screen back if the student has left it. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
 
 ### Colors
 
@@ -730,7 +739,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 
 | Key | Does |
 |---|---|
-| 1 to 4, or A to D | Picks an option, if a choice has no answer yet |
+| 1 to 4, or A to D | Picks an option, if a choice has no answer yet and no dialog is open |
 | Enter in the field of a typed answer | Sends it. Shift and Enter makes a new line |
 | Tab | Header, navigation, then the page from top to bottom |
 | Escape | Closes the dialog |
@@ -740,6 +749,8 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | A new question | The question itself for a choice, the field for a typed one |
 | An answer or a grade | "Next question", so Enter goes on |
 | The last question | The main button of the result |
+| Waiting for a question or a grade | The page itself |
+| A question or a grade that comes while the focus is on the navigation, the header or a dialog | Stays there |
 | A change of the screen with the navigation | Stays on the navigation |
 | Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
 | Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
@@ -747,9 +758,9 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
 - **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.
 - **The second click of a double click does nothing**, for every button (`event.detail > 1`). It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.
-- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The question is ready.`, and every short message. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
+- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The coach is writing your question. The first one can take a minute.`, `The question is ready.`, the result, such as `9 of 10. Mastered. It comes back in 3 days, with 4 questions.`, what is wrong with the model, and every short message. Each of them once, also if the page asks again many times. A question that did not have to be waited for needs no words here, because it gets the focus. The field of a typed answer has the question as its description. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
 - **Reduced motion** (`prefers-reduced-motion`): the moving line stands still, and nothing scrolls smoothly.
-- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`.
+- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`. The right and the wrong option have a thicker border. In the row of results, a right answer is filled, a wrong one is a thin line, and the question on the screen has a frame.
 
 ## Tests
 
@@ -778,7 +789,7 @@ Four things to know:
 - `reduced_motion="reduce"`, and no fixed waiting times.
 - The pages have the clock of Playwright. `page.clock.run_for(500)` skips a pause, for example the one after typing. One test types in real time.
 
-**The page tests, about 20:** first start and sample notes; adding notes with an error, by file and by text; replacing with a removed part; deleting; a whole round of 5 with both kinds; a round that is not enough, then the notes with what went wrong; misclick; changing a grade; "I don't know"; a practice that goes over into a round; a review that is due; stop and go on; a double click on an option, on "Start the round" and on "Next question"; only the keyboard; focus after each step; a question that is not ready; Ollama missing, then found; the download with progress and stop; notes that contain `<img src=x onerror=...>`; each theme with the colors above; 380 pixels wide without sideways scrolling.
+**The page tests:** first start and sample notes; adding notes with an error, by file and by text; replacing with a removed part; deleting; a whole round of 5 with both kinds; a round that is not enough, then the notes with what went wrong; misclick; changing a grade; "I don't know"; a practice that goes over into a round; a review that is due; stop and go on; a double click on an option, on "Start the round" and on "Next question"; only the keyboard; focus after each step; a question that is not ready; Ollama missing, then found; the download with progress and stop; notes that contain `<img src=x onerror=...>`; each theme with the colors above; 380 pixels wide without sideways scrolling.
 
 **By hand, with the real model, before this is called finished:** the sentence "How we know it works" of the brief, with somebody who does not know the program. Also the file picker, Ctrl and the mouse wheel, a screen reader, a screen with 150 % scaling, and Ollama closed in the middle of a round.
 
