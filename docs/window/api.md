@@ -319,7 +319,7 @@ Errors: `not_found`.
 {"part_id": 2, "type": "round"}
 ```
 
-Starts the run, makes this the part that was opened last, and moves the questions that were written ahead into it. The reply is Study with `question`. `waiting` is `question` if none was ready.
+Starts the run, makes this the part that was opened last, and moves the questions that were written ahead into it. The reply is Study with `question`. `waiting` is `question` if none was ready. Which facts it asks about, and in which order, is in [design.md](design.md#which-fact-is-next). Two rounds about the same part have the same order only by chance.
 
 Errors: `not_found`, and `not_now` if the part is mastered and `type` is not `review`, or if `type` is `review` and the part does not come back today.
 

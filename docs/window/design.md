@@ -414,18 +414,22 @@ The prompts changed for this, so they were tried again, see [Trials](#trials).
 
 ### Which fact is next
 
-The one that was never asked about, in the order of the notes. Then the one that was not asked about for the longest time. A fact that is in the same run already comes last.
+1. The facts that were never asked about, in the order of the notes.
+2. Then those that were not asked about for the longest time, counted in runs. If several were last asked about in the same run, chance decides.
+3. The facts that are in this run already come last, the oldest first. So a run asks about each fact once before one comes twice, and never about the same one twice in a row, unless it is the only one.
 
 ```sql
-SELECT id, text FROM facts
+SELECT id FROM facts
 WHERE part_id = :part AND failed = 0
-ORDER BY EXISTS (SELECT 1 FROM questions WHERE fact_id = facts.id AND round_id IS :round),
-         (SELECT max(id) FROM questions WHERE fact_id = facts.id),
-         position
+ORDER BY (SELECT max(id) FROM questions WHERE fact_id = facts.id AND round_id IS :round),
+         (SELECT max(ifnull(round_id, 1e9)) FROM questions WHERE fact_id = facts.id),
+         iif(EXISTS (SELECT 1 FROM questions WHERE fact_id = facts.id), random(), position)
 LIMIT 1
 ```
 
-`:round` is NULL for a question that is written ahead. In SQLite, NULL comes first when sorting, so facts without a question are first.
+`:round` is NULL for a question that is written ahead. In SQLite, NULL comes first when sorting, so facts without a question are first. 1e9 stands for the next run, which has no number yet.
+
+**Why chance.** Without it, every round of a part with 8 facts had the same order, and a student could learn the order and not the facts. Chance only decides what is written next. A question that is written has its place in the database, so an open run goes on exactly where it was after a restart. With 8 facts, 1 round in 40,320 has the same order as the one before. With 2 facts, it is every second one.
 
 **What "new questions" means.** The next round uses the facts that were not asked yet. When all were used, the oldest come back. Then the model gets its earlier questions about this fact and writes another one. This is an honest limit: a fact like "RuBP has five carbon atoms" has only one question in it, so the new one is the same question in other words, with other wrong options or as a typed question. A part with 11 facts cannot have 20 really different questions.
 

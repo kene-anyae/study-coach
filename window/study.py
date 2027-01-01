@@ -588,16 +588,20 @@ def count_ahead(connection: Connection, part_id: int, kind: str) -> int:
 def find_next_fact(connection: Connection, part_id: int, round_id: int | None) -> int | None:
     """Return the fact that was never asked about, or not for the longest time.
 
-    Facts that are in the same run already come last. Without a run, these are the facts with a
-    question that was written ahead.
+    New facts come in the order of the notes. For the others, chance decides between all that were
+    last asked about in the same run. Otherwise all rounds of a small part would be the same.
+
+    Facts that are in this run already come last, and the same one never twice in a row. Without a
+    run, these are the facts with a question that was written ahead.
     """
+    # In SQLite, NULL comes first. 1e9 stands for the next run, which has no number yet.
     row = connection.execute(
         """
         SELECT id FROM facts
         WHERE part_id = :part AND failed = 0
-        ORDER BY EXISTS (SELECT 1 FROM questions WHERE fact_id = facts.id AND round_id IS :round),
-                 (SELECT max(id) FROM questions WHERE fact_id = facts.id),
-                 position
+        ORDER BY (SELECT max(id) FROM questions WHERE fact_id = facts.id AND round_id IS :round),
+                 (SELECT max(ifnull(round_id, 1e9)) FROM questions WHERE fact_id = facts.id),
+                 iif(EXISTS (SELECT 1 FROM questions WHERE fact_id = facts.id), random(), position)
         LIMIT 1
         """,
         {"part": part_id, "round": round_id},
