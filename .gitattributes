@@ -1,0 +1,3 @@
+# Git must not change the line endings in these files. They are not text.
+*.woff2 binary
+*.ico binary

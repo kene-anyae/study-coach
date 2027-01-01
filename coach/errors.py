@@ -20,9 +20,18 @@ class ExerciseError(CoachError):
 
 
 class ModelError(CoachError):
-    """Ollama or the model does not work."""
+    """Ollama or the model does not work.
+
+    The window shows its own text for each `reason`, because the messages talk about commands.
+    `detail` has Ollama's own words, if the reason is "ollama_error".
+    """
 
     exit_code = 5
+
+    def __init__(self, message: str, reason: str = "other", detail: str | None = None) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.detail = detail
 
 
 class MasteryError(CoachError):

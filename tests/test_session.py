@@ -148,6 +148,32 @@ def test_changes_that_another_program_has_not_moved_into_its_file_yet(tmp_path, 
     assert (path.read_bytes(), wal.read_bytes()) == before
 
 
+def test_ctrl_c_while_checking_another_programs_wal_file_does_not_change_it(
+    tmp_path, path, monkeypatch
+):
+    from coach import session
+
+    running = tmp_path / "running.sqlite"
+    with closing(sqlite3.connect(running)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute(TABLE_OF_MASTERY_API)
+        wal = path.with_name(path.name + "-wal")
+        path.write_bytes(running.read_bytes())
+        wal.write_bytes(Path(f"{running}-wal").read_bytes())
+    before = path.read_bytes(), wal.read_bytes()
+
+    def stop(*arguments):
+        raise KeyboardInterrupt()
+
+    monkeypatch.setattr(session, "refuse_other_programs", stop)
+    with pytest.raises(KeyboardInterrupt):
+        with open_sessions(path):
+            pass
+
+    assert wal.exists()
+    assert (path.read_bytes(), wal.read_bytes()) == before
+
+
 @pytest.mark.parametrize(
     "damage",
     [
