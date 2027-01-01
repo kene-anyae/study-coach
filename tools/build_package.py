@@ -10,11 +10,9 @@ import json
 import marshal
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import zipfile
-import zlib
 from importlib.metadata import (
     Distribution,
     PackageNotFoundError,
@@ -31,7 +29,7 @@ NAME = "Study Coach"
 OUTPUT = PROJECT / "package"
 REQUIREMENTS = PROJECT / "requirements-package.txt"
 
-# The texts for the packages that come without one.
+# The license texts that do not come along by themselves.
 MORE_LICENSES = PROJECT / "tools" / "licenses"
 
 FONTS = {"Atkinson Hyperlegible": "atkinson-OFL.txt", "Gabarito": "gabarito-OFL.txt"}
@@ -42,6 +40,20 @@ NOT_USED = ["pytest", "_pytest", "pygments", "setuptools"]
 
 MUST_BE_IN = {"window", "coach", "webview", "httpx", "ollama", "pydantic", "langchain_ollama"}
 MUST_NOT_BE_IN = {"exercises", "tests", "langgraph", "playwright", *NOT_USED}
+
+# What goes into the package from this folder. The page is in `window`.
+SOURCES = ["window", "coach", "tools", "notes/sample.md"]
+
+# The modules and files in it that are our own work, and not the work of others.
+OURS = (
+    "window",
+    "coach",
+    "start_package",
+    "_internal/window/",
+    "_internal/notes/",
+    "_internal/files.json",
+    f"{NAME}.exe.config",
+)
 
 # The endings of notes, and of the files in which the coach saves something.
 PRIVATE_ENDINGS = re.compile(r"\.(md|log|env|(db|sqlite)(-\w+)?)$", re.IGNORECASE)
@@ -67,13 +79,14 @@ def main() -> None:
 
 def build() -> Path:
     """Build the package, check it, and return its ZIP file."""
-    install_pyinstaller()
     delete_old_package()
+    check_sources()
+    install_pyinstaller()
     run_pyinstaller()
 
     folder = OUTPUT / NAME
     program = folder / f"{NAME}.exe"
-    modules = read_program(program)
+    modules = read_modules(program)
     program.with_name(f"{program.name}.config").write_text(CONFIG, encoding="utf-8")
     save_licenses(modules, folder / "licenses")
     save_list_of_files(folder)
@@ -81,21 +94,11 @@ def build() -> Path:
     check_modules(modules)
     check_page(folder)
     check_notes(folder)
-    check_private_texts(folder, modules, private_texts())
+    check_private_texts(folder, modules)
     return Path(shutil.make_archive(str(folder), "zip", root_dir=OUTPUT, base_dir=NAME))
 
 
 # The steps of the build
-
-
-def install_pyinstaller() -> None:
-    name, wanted = REQUIREMENTS.read_text(encoding="utf-8").strip().split("==")
-    try:
-        if version(name) == wanted:
-            return
-    except PackageNotFoundError:
-        pass
-    run("PyInstaller could not be installed.", "pip", "install", "-r", str(REQUIREMENTS))
 
 
 def delete_old_package() -> None:
@@ -107,6 +110,34 @@ def delete_old_package() -> None:
         raise PackageError(
             f"The old one cannot be deleted. Close everything that uses it: {error.filename}"
         ) from error
+
+
+def check_sources() -> None:
+    """Stop if a file that goes into the package was changed, such as the sample notes."""
+    command = ["git", "status", "--porcelain", "--", *SOURCES]
+    try:
+        git = subprocess.run(
+            command, cwd=PROJECT, capture_output=True, encoding="utf-8", errors="replace"
+        )
+    except FileNotFoundError as error:
+        raise PackageError("Git is needed to see whether a file was changed.") from error
+    if git.returncode != 0:
+        raise PackageError(f"Git cannot say whether a file was changed: {git.stderr.strip()}")
+    if git.stdout:
+        raise PackageError(
+            "These files would get in and are not as in the last commit. Your own notes do not "
+            f"belong into notes/sample.md.\n{git.stdout}"
+        )
+
+
+def install_pyinstaller() -> None:
+    lines = REQUIREMENTS.read_text(encoding="utf-8").split()
+    try:
+        if all(version(name) == wanted for name, wanted in (line.split("==") for line in lines)):
+            return
+    except PackageNotFoundError:
+        pass
+    run("PyInstaller could not be installed.", "pip", "install", "-r", str(REQUIREMENTS))
 
 
 def run_pyinstaller() -> None:
@@ -143,13 +174,15 @@ def save_licenses(modules: dict[str, bytes], folder: Path) -> None:
     texts = {
         NAME: [PROJECT / "LICENSE"],
         "Python": [Path(sys.base_prefix) / "LICENSE.txt"],
-        "WebView2": [MORE_LICENSES / "WebView2.txt"],  # pywebview brings these files of Microsoft
     }
+    # Python brings the first four along, and pywebview the last one.
+    for name in ["OpenSSL", "Expat", "mpdecimal", "Zstd", "WebView2"]:
+        texts[name] = [MORE_LICENSES / f"{name}.txt"]
     for font, file in FONTS.items():
         texts[f"Font {font}"] = [PAGE / "fonts" / file]
     for package in find_packages(modules):
         files = find_license_files(distribution(package))
-        texts[package] = files or [MORE_LICENSES / f"{package}.txt"]
+        texts[package] = [*files, MORE_LICENSES / f"{package}.txt"]  # nearly always not there
 
     folder.mkdir()
     for name, files in texts.items():
@@ -218,20 +251,20 @@ def check_notes(folder: Path) -> None:
             raise PackageError(f"These could be somebody's notes or data: {name}")
 
 
-def private_texts() -> list[str]:
-    """Return what nobody has to know: the name of the account, and folders of this computer."""
-    return [getpass.getuser(), str(Path.home()), str(PROJECT), sys.base_prefix]
-
-
-def check_private_texts(folder: Path, modules: dict[str, bytes], private: list[str]) -> None:
+def check_private_texts(folder: Path, modules: dict[str, bytes]) -> None:
+    """Stop if a folder of this computer or the name of the account is in the package."""
     contents = {f"{name} in {NAME}.exe": content for name, content in modules.items()}
     for file in all_files(folder):
-        contents[str(file.relative_to(folder))] = file.read_bytes()
+        contents[file.relative_to(folder).as_posix()] = file.read_bytes()
         if zipfile.is_zipfile(file):
             with zipfile.ZipFile(file) as archive:
                 for name in archive.namelist():
                     contents[f"{name} in {file.name}"] = archive.read(name)
+
+    folders = [str(Path.home()), str(PROJECT), sys.base_prefix]
     for name, content in contents.items():
+        # The packages of others have many names in them, so "alex" alone says nothing there.
+        private = [*folders, getpass.getuser()] if name.startswith(OURS) else folders
         if found := find_private_text(content, private):
             raise PackageError(f"`{found}` is from this computer, and it is in this file: {name}")
 
@@ -269,48 +302,24 @@ def top_names(modules: dict[str, bytes]) -> set[str]:
     return {name for name in names if not name.startswith(("pyi", "_pyi", "start_package"))}
 
 
-def read_program(file: Path) -> dict[str, bytes]:
-    """Return the name of each module that PyInstaller has put into the program, and its texts.
+def read_modules(program: Path) -> dict[str, bytes]:
+    """Return the name of each module that is in the program, and the texts in its code."""
+    # Not at the top: the build installs PyInstaller first, and the tests run without it.
+    from PyInstaller.archive.readers import CArchiveReader
 
-    PyInstaller can read this too. But the tests run without PyInstaller, and its way of saving is
-    short: at the end are 88 bytes that say where the list of the parts is. Each line of the list
-    has 18 bytes of numbers and a name. See PyInstaller/archive/readers.py.
-    """
-    content = file.read_bytes()
-    end = content.rindex(b"MEI\014\013\012\013\016") + 88
-    size, list_start, list_size = struct.unpack("!III", content[end - 80 : end - 68])
-    archive = content[end - size : end]
-
-    modules = {}
-    position = list_start
-    while position < list_start + list_size:
-        line_size, start, size, _, _, kind = struct.unpack(
-            "!IIIIBc", archive[position : position + 18]
-        )
-        name = archive[position + 18 : position + line_size].rstrip(b"\0").decode()
-        part = archive[start : start + size]
-        if kind == b"z":  # an archive inside the archive, with nearly all modules
-            modules |= read_modules(part)
-        elif kind in (b"s", b"m"):  # the program itself, and what has to run before it
-            modules[name] = read_code(part)
-        elif kind != b"o":  # a setting, which is only a name
-            raise PackageError(f"PyInstaller has put something unknown into the program: {name}")
-        position += line_size
-    return modules
-
-
-def read_modules(archive: bytes) -> dict[str, bytes]:
-    """Read the inner archive. Its bytes 8 to 11 say where its list begins."""
-    lines = marshal.loads(archive[int.from_bytes(archive[8:12]) :])
+    archive = CArchiveReader(str(program))
+    codes = {}
+    for name, (*_, kind) in archive.toc.items():
+        if kind == "z":  # an archive inside the archive, with nearly all modules
+            inner = archive.open_embedded_archive(name)
+            codes |= {name: inner.extract(name) for name in inner.toc}
+        else:
+            codes[name] = marshal.loads(archive.extract(name))
     return {
-        name: read_code(archive[start : start + size])
-        for name, (_, start, size) in lines
-        if size  # a folder without __init__.py has no code
+        name: "\n".join(find_texts(code)).encode(errors="replace")
+        for name, code in codes.items()
+        if code  # a folder without __init__.py has none
     }
-
-
-def read_code(packed: bytes) -> bytes:
-    return "\n".join(find_texts(marshal.loads(zlib.decompress(packed)))).encode(errors="replace")
 
 
 def find_texts(code: CodeType) -> list[str]:

@@ -14,7 +14,11 @@ from window.native import show_message
 
 def find_damaged_file(folder: Path) -> str | None:
     """Return the first file that is missing or has another size than in the list of the build."""
-    sizes = json.loads((folder / "_internal" / "files.json").read_text(encoding="utf-8"))
+    files = "_internal/files.json"
+    try:
+        sizes = json.loads((folder / files).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return files
     for name, size in sizes.items():
         file = folder / name
         if not file.is_file() or file.stat().st_size != size:

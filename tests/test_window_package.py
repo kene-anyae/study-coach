@@ -1,48 +1,15 @@
 """The checks of tools/build_package.py and tools/start_package.py. No test builds a package."""
 
 import json
-import marshal
-import struct
+import subprocess
 import sys
 import zipfile
-import zlib
 from importlib.metadata import PackageNotFoundError, distribution
 
 import pytest
 
 from tools import build_package, start_package
 from tools.build_package import PackageError
-
-
-def pack(source):
-    """Return Python code as PyInstaller saves it."""
-    return zlib.compress(marshal.dumps(compile(source, "window/example.py", "exec")))
-
-
-def write_program(file, modules, kind=b"s"):
-    """Write a program like PyInstaller: with `start_package`, and an inner archive of modules."""
-    inner, lines = bytearray(b"PYZ\0" + bytes(8)), []
-    for name, source in modules.items():
-        code = pack(source)
-        lines.append((name, (0, len(inner), len(code))))
-        inner += code
-    lines.append(("a_folder", (3, len(inner), 0)))
-    inner[8:12] = len(inner).to_bytes(4)
-    inner += marshal.dumps(lines)
-
-    parts, listed = b"", b""
-    for name, part, letter in [
-        ("a setting", b"", b"o"),
-        ("start_package", pack("def find_damaged_file(): pass"), kind),
-        ("PYZ.pyz", bytes(inner), b"z"),
-    ]:
-        name = name.encode() + b"\0"
-        numbers = struct.pack("!IIIIBc", 18 + len(name), len(parts), len(part), 0, 1, letter)
-        listed += numbers + name
-        parts += part
-    size = len(parts) + len(listed) + 88
-    end = struct.pack("!III", size, len(parts), len(listed)) + bytes(68)
-    file.write_bytes(b"MZ the program" + parts + listed + b"MEI\014\013\012\013\016" + end)
 
 
 def test_find_damaged_file_accepts_matching_files(tmp_path):
@@ -67,6 +34,14 @@ def test_find_damaged_file_reports_missing_or_resized_file(tmp_path):
 
     (tmp_path / "Study Coach.exe").write_bytes(b"12345")
     assert start_package.find_damaged_file(tmp_path) == "_internal/missing.js"
+
+
+@pytest.mark.parametrize("content", [None, b"", b'{"Study Coach.exe": 5', b"\xff\xfe"])
+def test_find_damaged_file_reports_its_own_list(tmp_path, content):
+    (tmp_path / "_internal").mkdir()
+    if content is not None:
+        (tmp_path / "_internal" / "files.json").write_bytes(content)
+    assert start_package.find_damaged_file(tmp_path) == "_internal/files.json"
 
 
 def test_top_names_drops_submodules_and_pyinstaller_helpers():
@@ -143,75 +118,52 @@ def test_find_private_text(content, wanted, expected):
 
 
 def test_save_licenses_stops_when_a_package_license_is_missing(tmp_path, monkeypatch):
-    monkeypatch.setattr(build_package, "MORE_LICENSES", tmp_path / "more")
-    monkeypatch.setattr(build_package, "find_packages", lambda _modules: {"mystery-pkg"})
-    monkeypatch.setattr(build_package, "distribution", lambda _name: object())
-    monkeypatch.setattr(build_package, "find_license_files", lambda _dist: [])
-    monkeypatch.setattr(build_package, "PROJECT", tmp_path)
-    monkeypatch.setattr(build_package, "PAGE", tmp_path / "page")
-    (tmp_path / "LICENSE").write_text("MIT", encoding="utf-8")
-    (tmp_path / "more").mkdir()
-    (tmp_path / "more" / "WebView2.txt").write_text("BSD", encoding="utf-8")
-    fonts = tmp_path / "page" / "fonts"
-    fonts.mkdir(parents=True)
-    for file in build_package.FONTS.values():
-        (fonts / file).write_text("OFL", encoding="utf-8")
-    # Ensure Python LICENSE.txt is found.
-    py_license = tmp_path / "python" / "LICENSE.txt"
-    py_license.parent.mkdir()
-    py_license.write_text("PSF", encoding="utf-8")
-    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "python"))
-
-    with pytest.raises(PackageError, match="mystery-pkg"):
-        build_package.save_licenses({}, tmp_path / "out")
+    monkeypatch.setattr(build_package, "find_packages", lambda modules: {"mystery-pkg"})
+    monkeypatch.setattr(build_package, "distribution", lambda name: None)
+    monkeypatch.setattr(build_package, "find_license_files", lambda package: [])
+    with pytest.raises(PackageError, match="license text of mystery-pkg is missing"):
+        build_package.save_licenses({}, tmp_path / "licenses")
 
 
-def test_read_program_finds_the_texts_of_every_module(tmp_path):
-    file = tmp_path / "Study Coach.exe"
+def test_save_licenses_adds_our_text_to_the_ones_of_the_package(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_package, "find_packages", lambda modules: {"meteorjson"})
+    build_package.save_licenses({}, tmp_path / "licenses")
+    text = (tmp_path / "licenses" / "meteorjson.txt").read_text(encoding="utf-8")
+    assert "Mozilla Public License" in text
+    assert "https://github.com/trailofbits/meteorjson" in text
+    names = {file.stem for file in (tmp_path / "licenses").iterdir()}
+    assert {"Study Coach", "Python", "OpenSSL", "Expat", "mpdecimal", "Zstd", "WebView2"} < names
+
+
+def test_find_texts_looks_into_every_function():
     source = "def hello():\n    def inner():\n        return 'by ann', r'C:\\Users\\ann'\n"
-    write_program(file, {"window.server": source, "coach": ""})
-
-    modules = build_package.read_program(file)
-    assert modules.keys() == {"start_package", "window.server", "coach"}
-    assert b"find_damaged_file" in modules["start_package"]
-    assert build_package.find_private_text(modules["window.server"], ["ann"]) == "ann"
-    assert b"window/example.py" in modules["coach"]
+    texts = build_package.find_texts(compile(source, "window/example.py", "exec"))
+    assert {"window/example.py", "hello", "inner"} <= set(texts)
+    assert build_package.find_private_text("\n".join(texts).encode(), ["ann"]) == "ann"
 
 
-def test_read_program_does_not_skip_what_it_does_not_know(tmp_path):
-    file = tmp_path / "Study Coach.exe"
-    write_program(file, {}, kind=b"x")
-    with pytest.raises(PackageError, match="unknown into the program: start_package"):
-        build_package.read_program(file)
+def test_the_message_names_the_file_with_the_private_text(tmp_path, monkeypatch):
+    monkeypatch.setattr(build_package.getpass, "getuser", lambda: "alex")
+    home = str(build_package.Path.home()).encode()
 
+    def assert_stops(name, modules):
+        with pytest.raises(PackageError, match=rf"in this file: {name}"):
+            build_package.check_private_texts(tmp_path, modules)
 
-def test_the_message_names_the_file_with_the_private_text(tmp_path):
-    def check(modules):
-        build_package.check_private_texts(tmp_path, modules, ["alex"])
+    # The name alone counts only in our own work. The packages of others have many names in them.
+    build_package.check_private_texts(tmp_path, {"anyio": b"by Alex", "window.data": b"nothing"})
+    assert_stops("window.data in Study Coach.exe", {"window.data": b"by Alex"})
+    assert_stops("anyio in Study Coach.exe", {"anyio": home})
 
-    (tmp_path / "page.js").write_text("nothing")
-    check({"window": b"nothing"})
-    with pytest.raises(PackageError, match=r"`alex` .*: window in Study Coach\.exe"):
-        check({"window": b"by alex"})
+    page = tmp_path / "_internal" / "window" / "page"
+    page.mkdir(parents=True)
+    (page / "app.js").write_bytes(b"by Alex")
+    assert_stops("_internal/window/page/app.js", {})
+    (page / "app.js").unlink()
 
     with zipfile.ZipFile(tmp_path / "library.zip", "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("inside.txt", "by alex " * 100)
-    with pytest.raises(PackageError, match=r"inside\.txt in library\.zip"):
-        check({})
-    (tmp_path / "library.zip").unlink()
-    (tmp_path / "page.js").write_text("by alex")
-    with pytest.raises(PackageError, match=r"page\.js"):
-        check({})
-
-
-def test_the_name_of_the_account_and_the_folders_are_private(monkeypatch):
-    monkeypatch.setenv("USERNAME", "alex")
-    for name in ("LOGNAME", "USER", "LNAME"):  # Python looks at them first
-        monkeypatch.delenv(name, raising=False)
-    private = build_package.private_texts()
-    assert private[0] == "alex"
-    assert str(build_package.PROJECT) in private
-    assert sys.base_prefix in private
+        archive.writestr("inside.txt", home * 100)
+    assert_stops("inside.txt in library.zip", {})
 
 
 def test_check_page_stops_when_a_file_is_missing(tmp_path):
@@ -264,23 +216,97 @@ def test_the_old_package_is_deleted_or_the_message_says_why_not(tmp_path, monkey
     assert not output.exists()
 
 
-@pytest.mark.parametrize("installed", ["6.22.3", "6.0.0", None])
-def test_pyinstaller_is_installed_only_if_it_is_missing(monkeypatch, tmp_path, installed):
+@pytest.mark.parametrize(
+    "installed, is_enough",
+    [
+        ({"pyinstaller": "6.22.3", "hooks": "2026.11"}, True),
+        ({"pyinstaller": "6.22.3", "hooks": "2026.10"}, False),
+        ({"pyinstaller": "6.22.3"}, False),
+    ],
+)
+def test_pyinstaller_is_installed_if_it_is_missing(monkeypatch, tmp_path, installed, is_enough):
     def version(name):
-        assert name == "pyinstaller"
-        if installed is None:
+        if name not in installed:
             raise PackageNotFoundError(name)
-        return installed
+        return installed[name]
 
     requirements = tmp_path / "requirements-package.txt"
-    requirements.write_text("pyinstaller==6.22.3\n")
+    requirements.write_text("pyinstaller==6.22.3\nhooks==2026.11\n")
     commands = []
     monkeypatch.setattr(build_package, "REQUIREMENTS", requirements)
     monkeypatch.setattr(build_package, "version", version)
     monkeypatch.setattr(build_package, "run", lambda problem, *command: commands.append(command))
     build_package.install_pyinstaller()
-    install = ("pip", "install", "-r", str(requirements))
-    assert commands == ([] if installed == "6.22.3" else [install])
+    assert commands == ([] if is_enough else [("pip", "install", "-r", str(requirements))])
+
+
+def test_changed_files_stop_the_build(tmp_path, monkeypatch):
+    def git(*command):
+        subprocess.run(["git", *command], cwd=tmp_path, check=True, capture_output=True)
+
+    monkeypatch.setattr(build_package, "PROJECT", tmp_path)
+    with pytest.raises(PackageError, match="not a git repository"):
+        build_package.check_sources()
+
+    sample = tmp_path / "notes" / "sample.md"
+    for file in [sample, tmp_path / "window" / "data.py", tmp_path / "README.md"]:
+        file.parent.mkdir(exist_ok=True)
+        file.write_text("as it was")
+    git("init")
+    git("add", ".")
+    git("-c", "user.name=a", "-c", "user.email=a", "commit", "-m", "a")
+    (tmp_path / "README.md").write_text("this one does not get in")
+    build_package.check_sources()
+
+    sample.write_text("my own notes")
+    (tmp_path / "window" / "new.py").touch()
+    with pytest.raises(PackageError, match=r"(?s)notes/sample\.md.*window/new\.py"):
+        build_package.check_sources()
+
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(PackageError, match="Git is needed"):
+        build_package.check_sources()
+
+
+def test_build_leaves_out_no_step(tmp_path, monkeypatch):
+    """With a small folder in the place of PyInstaller's work."""
+    output = tmp_path / "package"
+    folder = output / "Study Coach"
+    modules = {name: b"" for name in build_package.MUST_BE_IN}
+    extra_files = []
+
+    def run_pyinstaller():
+        assert not output.exists()  # the old package must be gone
+        page = [file.relative_to(build_package.PROJECT) for file, _ in build_package.FILES.values()]
+        for name in page + extra_files:
+            file = folder / "_internal" / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.touch()
+        (folder / "Study Coach.exe").write_bytes(b"program")
+
+    monkeypatch.setattr(build_package, "OUTPUT", output)
+    monkeypatch.setattr(build_package, "check_sources", lambda: None)
+    monkeypatch.setattr(build_package, "install_pyinstaller", lambda: None)
+    monkeypatch.setattr(build_package, "run_pyinstaller", run_pyinstaller)
+    monkeypatch.setattr(build_package, "read_modules", lambda program: modules)
+    monkeypatch.setattr(build_package, "find_packages", lambda modules: set())
+
+    with zipfile.ZipFile(build_package.build()) as archive:
+        names = archive.namelist()
+    assert "Study Coach/Study Coach.exe" in names
+    assert "Study Coach/Study Coach.exe.config" in names
+    assert "Study Coach/licenses/Python.txt" in names
+    assert start_package.find_damaged_file(folder) is None
+
+    extra_files.append("notes/mine.md")
+    with pytest.raises(PackageError, match="notes/mine.md"):
+        build_package.build()
+    assert not (output / "Study Coach.zip").exists()
+
+    extra_files.clear()
+    modules["webview"] = str(build_package.PROJECT).encode()
+    with pytest.raises(PackageError, match="webview in Study Coach.exe"):
+        build_package.build()
 
 
 def test_the_command_ends_with_the_message(monkeypatch):
