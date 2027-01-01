@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+import warnings
 import winreg
 from contextlib import closing
 from ctypes import wintypes
@@ -38,6 +39,11 @@ import runpy, webview
 webview.settings["REMOTE_DEBUGGING_PORT"] = 0
 runpy.run_module("window", run_name="__main__")
 """
+
+# Seconds. WebView2 is slow when it runs for the first time on a computer, and every run on GitHub
+# is a first time. There it took 6 to 16 seconds until the page was there. Later it took 1 to 2, and
+# rarely up to 24.
+SLOW_START = 60
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -194,7 +200,7 @@ class Program:
 
     def wait_for_window(self):
         """Return the handle of its window, which must be the only one."""
-        wait_until(self.windows, 20)
+        wait_until(self.windows, SLOW_START)
         [(window, title)] = self.windows()
         assert title == "Study Coach"
         return window
@@ -233,6 +239,21 @@ def assert_all_end_within_2_seconds(program):
     wait_until(lambda: not program.processes(), 2)
 
 
+def assert_helpers_end(program):
+    """The helpers of WebView2 notice by themselves that our program has ended.
+
+    How fast is not up to us. Usually it takes half a second. But if they are still starting, they
+    finish that first, and on new machines on GitHub it took 4 to 23 seconds.
+    """
+    wait_until(lambda: not program.processes(), 60)
+
+
+def close_window(program, window):
+    user32.PostMessageW(window, WM_CLOSE, 0, 0)
+    program.process.wait(2)
+    assert_helpers_end(program)
+
+
 def read_message(box):
     return text_of(user32.GetDlgItem(box, 0xFFFF))  # the number of the text in every message box
 
@@ -246,6 +267,25 @@ def read_and_close_message(program):
     return text
 
 
+def start_window(command, data):
+    """Start the program and return it with its window, as soon as the page can be seen.
+
+    On about 2 of 100 new machines on GitHub, WebView2 itself froze at its start, and the window
+    stayed empty for good. Then we do what the student can do: close it and start again.
+    """
+    for _ in range(3):
+        program = Program(command, data)
+        window = program.wait_for_window()
+        assert read_message(window) == ""  # a message box, and not the window
+        try:
+            wait_until(lambda: shows_picture(window), SLOW_START)
+            return program, window
+        except AssertionError:
+            warnings.warn("The window stayed empty and was started again.", stacklevel=2)
+            program.__exit__()
+    pytest.fail("The window stayed empty three times.")
+
+
 def read_port(file):
     """Return the port of WebView2 as text, or None as long as it does not show the page.
 
@@ -257,7 +297,7 @@ def read_port(file):
             pages = json.load(answer)
     except OSError, IndexError:
         return None
-    return port if any(page["url"].startswith("http://127.0.0.1:") for page in pages) else None
+    return port if any(page["title"] == "Study Coach" for page in pages) else None
 
 
 @needs_desktop
@@ -266,8 +306,8 @@ def test_the_real_window(tmp_path):
     data = tmp_path / "data"
     port_file = data / "webview" / "EBWebView" / "DevToolsActivePort"
 
-    with Program(["-c", WINDOW_WITH_A_PORT], data) as first:
-        window = first.wait_for_window()
+    first, window = start_window(["-c", WINDOW_WITH_A_PORT], data)
+    with first:
         assert user32.SendMessageW(window, WM_GETICON, 1, None)
         port = wait_until(lambda: read_port(port_file), 20)
 
@@ -277,7 +317,6 @@ def test_the_real_window(tmp_path):
             expect(page.locator("html")).to_have_attribute("data-theme", "late-night")
             expect(page.locator("h1")).to_have_text("Study from your own notes")
 
-            wait_until(lambda: shows_picture(window), 5)
             user32.ShowWindowAsync(window, SW_MINIMIZE)
             wait_until(lambda: user32.IsIconic(wintypes.HWND(window)), 5)
             with Program(["Study Coach.pyw"], data) as second:
@@ -289,21 +328,19 @@ def test_the_real_window(tmp_path):
             wait_until(lambda: shows_picture(window), 5)
 
         assert len(first.processes()) > 2  # Python, and WebView2 with its helpers
-        user32.PostMessageW(window, WM_CLOSE, 0, 0)
-        assert_all_end_within_2_seconds(first)
+        close_window(first, window)
     assert not (data / "errors.log").exists()
 
 
 @needs_desktop
 @needs_webview2
 def test_nothing_is_left_if_the_program_is_killed(tmp_path):
-    with Program(["Study Coach.pyw"], tmp_path) as program:
-        window = program.wait_for_window()
-        wait_until(lambda: shows_picture(window), 20)
+    program, window = start_window(["Study Coach.pyw"], tmp_path)
+    with program:
         process = wintypes.DWORD()
         user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(process))
         os.kill(process.value, 9)
-        assert_all_end_within_2_seconds(program)
+        assert_helpers_end(program)
 
 
 @needs_desktop
@@ -377,9 +414,8 @@ def test_a_damaged_file_is_kept_after_no_and_after_yes(tmp_path):
 
     with Program(["-m", "window"], tmp_path) as program:
         user32.PostMessageW(program.wait_for_window(), WM_COMMAND, IDYES, 0)
-        wait_until((tmp_path / "webview").exists, 20)  # the window itself is there
-        user32.PostMessageW(program.wait_for_window(), WM_CLOSE, 0, 0)
-        assert_all_end_within_2_seconds(program)
+        wait_until((tmp_path / "webview").exists, SLOW_START)  # the window itself is there
+        close_window(program, program.wait_for_window())
     [kept] = tmp_path.glob("study-damaged-*.sqlite")
     assert kept.read_bytes() == b"not a database"
     Data(file).close()  # the new one can be used

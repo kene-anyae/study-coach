@@ -18,9 +18,12 @@ from test_window_main import (
     WM_GETICON,
     Program,
     assert_all_end_within_2_seconds,
+    assert_helpers_end,
+    close_window,
     gdi32,
     needs_desktop,
     needs_webview2,
+    start_window,
     user32,
     wait_until,
 )
@@ -132,10 +135,14 @@ def test_2_the_next_start_brings_the_window_to_the_front(five_starts, window):
 @needs_desktop
 @needs_webview2
 def test_3_closing_while_the_page_is_loading_leaves_nothing(tmp_path):
-    with Program(["-m", "window"], tmp_path) as program:
-        window = program.wait_for_window()
-        user32.PostMessageW(window, WM_CLOSE, 0, 0)
-        assert_all_end_within_2_seconds(program)
+    with Program(["-m", "window"], tmp_path) as first:
+        user32.PostMessageW(first.wait_for_window(), WM_CLOSE, 0, 0)
+        first.process.wait(2)
+        # The next start works at once, also if helpers of the first one are still there.
+        second, window = start_window(["-m", "window"], tmp_path)
+        with second:
+            close_window(second, window)
+        assert_helpers_end(first)
     assert not (tmp_path / "errors.log").exists()
 
 
