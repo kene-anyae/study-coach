@@ -10,7 +10,6 @@ from window_fakes import (
     DAY,
     MODEL,
     THEMES,
-    TYPED_RIGHT,
     FakeModel,
     add_notes,
     button,
@@ -234,7 +233,7 @@ def test_what_went_wrong_shows_each_answer_and_why_it_was_not_right(open_page, s
     answer_question(data, MODEL, ids[3], text="one <b>line</b>\nand one more")
     save_grade(data, ids[3], False, "There is <b>no</b> second line.")
     next_question(data, MODEL, DAY, ids[3])
-    answer_question(data, MODEL, ids[4], text=TYPED_RIGHT)
+    answer_question(data, MODEL, ids[4], text="right")
     save_grade(data, ids[4], True, "Your notes say it like this.")
 
     page = open_page()
@@ -262,7 +261,7 @@ def test_what_went_wrong_shows_each_answer_and_why_it_was_not_right(open_page, s
         [question_about(2), "right", "Cells fact number 2"],
         [question_about(4), "Your answer: one <b>line</b>\nand one more",
          "There is <b>no</b> second line.", answer, "Cells fact number 4"],
-        [question_about(5), f"Your answer: {TYPED_RIGHT}", answer, "Cells fact number 5"],
+        [question_about(5), "Your answer: right", answer, "Cells fact number 5"],
     ]
 
 
@@ -478,7 +477,7 @@ def test_every_start_goes_on_at_the_same_question(open_page, server, tmp_path, m
         expect(button(page, "Next question")).to_be_visible()
         go_on_in(third)  # with its grade
         button(page, "Next question").click()
-        field(page).fill(TYPED_RIGHT)
+        field(page).fill("right")
         button(page, "Check my answer").click()
         expect(page.locator(".waiting")).to_have_text(READING)
         go_on_in(second)  # while the coach reads it
@@ -555,7 +554,7 @@ def test_a_key_that_is_held_down_counts_once(open_page, server):
     button(page, "Continue with Cells").focus()
     hold_down("Enter")
     expect(field(page)).to_have_value("")
-    field(page).fill(TYPED_RIGHT)
+    field(page).fill("right")
     hold_down("Enter")
     expect(page.locator(".waiting")).to_have_text(READING)
     page.keyboard.down("Enter")
@@ -919,13 +918,13 @@ def test_ollama_disappears_in_the_middle_of_a_round(open_page, server, model):
     give_answer(page)
     button(page, "Next question").click()
     expect(notice(page)).to_have_count(0)
-    field(page).fill(TYPED_RIGHT)
+    field(page).fill("right")
     page.clock.run_for(500)  # otherwise, this can be the second click of a double click
     button(page, "Check my answer").click()
     ask_again(page)
     expect(notice(page)).to_contain_text("Ollama is not running")
     expect(notice(page)).to_contain_text("Open Ollama from the Start menu.")
-    expect(page.locator(".written")).to_have_text(TYPED_RIGHT)
+    expect(page.locator(".written")).to_have_text("right")
     expect(page.locator(".waiting")).to_have_count(0)
 
     model.problems = {}

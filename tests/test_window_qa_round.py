@@ -36,7 +36,6 @@ from test_window_page_study import (
 from window_fakes import (
     DAY,
     MODEL,
-    TYPED_RIGHT,
     button,
     dialog,
     finish_run,
@@ -459,7 +458,7 @@ def test_criterion_6_each_problem_in_the_place_of_what_is_missing(
     heard = listen(page)
     if waits_for == "grade":
         button(page, "Continue with Cells").click()
-        field(page).fill(TYPED_RIGHT)
+        field(page).fill("right")
         button(page, "Check my answer").click()
         expect(page.locator(".waiting")).to_have_text(READING)
     else:
@@ -507,7 +506,7 @@ def test_an_answer_that_the_coach_cannot_grade(open_page, server, model):
     go_to(server, cells, position=0)
     page = open_page()
     button(page, "Continue with Cells").click()
-    field(page).fill(TYPED_RIGHT)
+    field(page).fill("right")
     button(page, "Check my answer").click()
     expect(page.locator(".waiting")).to_be_visible()
     model.bad_grades = 1
@@ -518,7 +517,7 @@ def test_an_answer_that_the_coach_cannot_grade(open_page, server, model):
     )
     button(page, "I was right, change the grade").click()
     expect(page.locator(".verdict")).not_to_contain_text("could not grade")
-    assert saved_answers(server) == [(TYPED_RIGHT, 1)]
+    assert saved_answers(server) == [("right", 1)]
 
 
 # 7. What a screen reader says
@@ -673,7 +672,7 @@ def test_notes_that_are_replaced_or_deleted_while_the_coach_works(
     if waits_for == "grade":
         server.worker.step()
         ask_again(page)
-        field(page).fill(TYPED_RIGHT)
+        field(page).fill("right")
         button(page, "Check my answer").click()
         expect(page.locator(".waiting")).to_have_text(READING)
     save_notes(server.data, MODEL, DAY, make_notes(Cells=3), "new.md", replace=True)

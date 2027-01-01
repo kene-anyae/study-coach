@@ -26,7 +26,6 @@ from window.topics import delete_topic, get_home, save_notes, save_settings
 from window_fakes import (
     DAY,
     MODEL,
-    TYPED_RIGHT,
     add_notes,
     finish_run,
     grade_answer,
@@ -507,7 +506,7 @@ def test_a_choice_and_dont_know_keep_their_grade(data, kind, reply):
 def test_next_needs_a_grade(data):
     write_about_rubp(data, "typed")
     assert error_from(next_question, data, MODEL, DAY, 1) == "not_now"
-    answer_question(data, MODEL, 1, text="about five")
+    answer_question(data, MODEL, 1, text="five")
     assert error_from(next_question, data, MODEL, DAY, 1) == "not_now"
     save_grade(data, 1, True, "Yes.")
     study = next_question(data, MODEL, DAY, 1)
@@ -583,7 +582,7 @@ def test_the_result_of_a_round_that_was_enough(data):
             "missed": [
                 {
                     "question": "Question 1 about First fact number 10?",
-                    "given": TYPED_RIGHT,
+                    "given": "right",
                     "why": None,  # the student has changed the grade
                     "answer": "right",
                     "sentence": "First fact number 10",
@@ -841,7 +840,7 @@ def test_a_grade_is_also_found_if_another_part_was_opened_meanwhile(data):
     [second] = add_notes(data, Cells=5)
     change_settings(data, kind="typed")
     study = start(data, second)
-    answer_question(data, MODEL, question_of(study)["id"], text=TYPED_RIGHT)
+    answer_question(data, MODEL, question_of(study)["id"], text="right")
     save_notes(data, MODEL, DAY, "# Art\n## Colors\nPictures have colors.", None, False)
     open_part(data, MODEL, 2)
     grade_answer(data)

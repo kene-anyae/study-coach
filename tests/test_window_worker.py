@@ -18,7 +18,7 @@ from window.data import Data
 from window.study import answer_question, get_study, next_question, open_part, start_run
 from window.topics import delete_topic, get_home, save_settings
 from window.worker import COULD_NOT_GRADE, REASONS, STATES, Worker, make_local_model
-from window_fakes import DAY, MODEL, TYPED_RIGHT, FakeModel, add_notes, read, reply_to
+from window_fakes import DAY, MODEL, FakeModel, add_notes, read, reply_to
 
 PROJECT = Path(__file__).parent.parent
 DESIGN = (PROJECT / "docs" / "window" / "design.md").read_text(encoding="utf-8")
@@ -220,7 +220,7 @@ def test_the_model_gets_what_it_needs(data, worker, model):
     assert got == [
         ("typed", "Cells", facts, facts[0], []),
         ("typed", "Cells", facts, facts[1], []),
-        (facts, facts[0], "Question 1 about Cells fact number 1?", TYPED_RIGHT),
+        (facts, facts[0], "Question 1 about Cells fact number 1?", "right"),
     ]
 
 
@@ -423,7 +423,7 @@ def test_a_grade_that_was_interrupted(data, worker, model):
     model.problems["grade"] = LOST
     assert run(worker) == 10
     question = get_study(data, MODEL)["run"]["question"]
-    assert (question["state"], question["written"]) == ("grading", TYPED_RIGHT)
+    assert (question["state"], question["written"]) == ("grading", "right")
 
     model.problems.clear()
     run(worker)
