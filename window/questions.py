@@ -23,6 +23,12 @@ SAME_PLACE = {
 }
 MIN_WORDS_SAID_TWICE = 3  # With less, "It increases" would be no answer to "... increases?"
 
+# Words in quotation marks, but not "the cells' walls".
+QUOTED = re.compile(
+    r"""["“„«][^"“”»]+["“”»]"""
+    r"""|(?<!\w)['‘][^'’]+['’](?!\w)"""
+)
+
 # These words say nothing on their own.
 EMPTY_WORDS = set(
     "a an the this that these those it its they their is are was were be been being has have had "
@@ -238,8 +244,11 @@ def says_nothing_new(question: str, answer: str) -> bool:
     answer to "What happens to the supply when the price rises?"
 
     A good question that is lost is worse than a bad one that is missed. For some facts, all of them
-    would be lost: the answer to a question about the past tense of "walk" is "walked".
+    would be lost: the answer to a question about the past tense of "walk" is "walked". So questions
+    about words in quotation marks are never refused.
     """
+    if QUOTED.search(question):
+        return False
     # An answer often begins with a place or a time: "At a subduction zone, one plate sinks ..."
     # This question does not ask for it.
     if re.match(r"what (happens|happened|occurs|occurred) when ", question.casefold()):

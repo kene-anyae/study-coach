@@ -251,6 +251,7 @@ ONE_PLATE = "One plate sinks under another plate."
         ("What is it called when a plate is sinking below the other one?", ONE_PLATE),
         ("What do arteries do when they carry blood from the heart?", "An artery carries blood."),
         ("What happens when warm, wet air rises?", "Warm air is rising."),
+        ("What makes the cells' walls and the plants' leaves stiff?", "Cells, walls and leaves."),
         (
             "Why does testing yourself help memory more than re-reading a text?",
             "Testing yourself helps memory more than reading a text again.",
@@ -290,6 +291,8 @@ def test_the_question_must_not_say_the_same_as_the_answer(question, answer):
         ("What is the past tense of the verb 'walk'?", "walked"),
         ("What is the past tense of 'walk'?", "The past tense of 'walk' is 'walked'."),
         ("¿Cuál es el plural de 'flor'?", "El plural de 'flor' es 'flores'."),
+        ("What is the past tense of 'I walk home'?", "I walked home."),
+        ("What is the past tense of \u201cI walk home\u201d?", "I walked home."),
         ("What happens to the pressure of a gas when its temperature increases?", "It increases."),
         ("Which vitamin is good for the eyes?", "Vitamin A."),
     ],

@@ -559,17 +559,17 @@ def find_question_to_write(data: Data) -> dict | None:
         run = find_open_run(connection, part["id"])
         empty_places = [] if run is None else find_empty_places(connection, run)
         if empty_places:
-            _, kind = empty_places[0]
+            place, kind = empty_places[0]
             round_id = run["id"]
         else:
             # The next run starts with this kind. The other kind is written during the run.
             kind = kind_at(0, SHORT_SIZE, read_settings(connection)["kind"])
-            round_id = None
+            round_id, place = None, None
             enough = min(AHEAD, count_usable_facts(connection, part["id"]))
             if count_ahead(connection, part["id"], kind) >= enough:
                 return None
 
-        fact_id = find_next_fact(connection, part["id"], round_id)
+        fact_id = find_next_fact(connection, part["id"], round_id, place)
         if fact_id is None:
             return None
         facts = read_facts(connection, part["id"])
@@ -603,28 +603,40 @@ def count_ahead(connection: Connection, part_id: int, kind: str) -> int:
     return number
 
 
-def find_next_fact(connection: Connection, part_id: int, round_id: int | None) -> int | None:
-    """Return the fact that was never in a run, or not for the longest time.
+def find_next_fact(
+    connection: Connection, part_id: int, round_id: int | None, place: int | None
+) -> int | None:
+    """Return the fact for this place of a run, or for the next question that is written ahead.
 
-    New facts come in the order of the notes. For the others, chance decides between all that were
-    last asked about in the same run. Otherwise all rounds of a small part would be the same.
+    First come the facts that were never asked about, in the order of the notes. Then those that were
+    not asked about for the longest time. Chance decides between all that were last in the same run.
+    Otherwise all rounds of a small part would be the same.
 
-    Facts that are in this run already come last, and the same one never twice in a row. Without a
-    run, these are the facts with a question that was written ahead.
+    A question that waits for the next run counts as asked. But it does not count if the student
+    wants no questions of its kind any more, because then it can wait for ever.
+
+    Facts that are in this run already come last, and first of them the one that is furthest away.
+    So the same one never comes twice in a row. Without a run, the facts that wait come last.
     """
-    # In SQLite, NULL comes first. A question that was written ahead is in no run. It does not count
-    # as asked, because it can wait for ever, for example if the student wants no choices any more.
+    # In SQLite, NULL comes first. 1e9 is later than every run.
     row = connection.execute(
         """
         SELECT facts.id FROM facts LEFT JOIN questions ON fact_id = facts.id
+            AND (round_id IS NOT NULL OR :kind IN (questions.kind, 'mix'))
         WHERE part_id = :part AND failed = 0
         GROUP BY facts.id
-        ORDER BY max(iif(round_id IS :round, questions.id, NULL)),
-                 max(round_id),
-                 iif(max(round_id) IS NULL, facts.position, random())
+        ORDER BY max(iif(round_id IS :round,
+                         ifnull(-abs(questions.position - :place), questions.id), NULL)),
+                 max(iif(questions.id IS NULL, NULL, ifnull(round_id, 1e9))),
+                 iif(max(questions.id) IS NULL, facts.position, random())
         LIMIT 1
         """,
-        {"part": part_id, "round": round_id},
+        {
+            "part": part_id,
+            "round": round_id,
+            "place": place,
+            "kind": read_settings(connection)["kind"],
+        },
     ).fetchone()
     return None if row is None else row["id"]
 
@@ -694,9 +706,10 @@ def can_join(connection: Connection, run: Row, fact_id: int) -> bool:
     """
     rows = connection.execute("SELECT fact_id FROM questions WHERE round_id = ?", (run["id"],))
     asked = {row["fact_id"] for row in rows}
-    # A fact that the run has not asked about comes first here, if there is one.
-    next_fact = find_next_fact(connection, run["part_id"], run["id"])
-    return fact_id not in asked or next_fact is None or next_fact in asked
+    rows = connection.execute(
+        "SELECT id FROM facts WHERE part_id = ? AND failed = 0", (run["part_id"],)
+    )
+    return fact_id not in asked or {row["id"] for row in rows} <= asked
 
 
 def save_grade(data: Data, question_id: int, correct: bool, feedback: str) -> None:

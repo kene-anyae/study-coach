@@ -418,21 +418,29 @@ The prompts changed for this, so they were tried again, see [Trials](#trials).
 
 ### Which fact is next
 
-1. The facts that were never in a run, in the order of the notes.
+1. The facts that were never asked about, in the order of the notes.
 2. Then those that were not asked about for the longest time, counted in runs. If several were last asked about in the same run, chance decides.
-3. The facts that are in this run already come last, the oldest first. So a run asks about each fact once before one comes twice, and never about the same one twice in a row, unless it is the only one.
+3. Then those with a question that waits for the next run.
+4. The facts that are in this run already come last, first the one that is furthest away from the empty place. So a run asks about each fact once before one comes twice, and never about the same one twice in a row, if there are enough others.
 
 ```sql
 SELECT facts.id FROM facts LEFT JOIN questions ON fact_id = facts.id
+    AND (round_id IS NOT NULL OR :kind IN (questions.kind, 'mix'))
 WHERE part_id = :part AND failed = 0
 GROUP BY facts.id
-ORDER BY max(iif(round_id IS :round, questions.id, NULL)),
-         max(round_id),
-         iif(max(round_id) IS NULL, facts.position, random())
+ORDER BY max(iif(round_id IS :round,
+                 ifnull(-abs(questions.position - :place), questions.id), NULL)),
+         max(iif(questions.id IS NULL, NULL, ifnull(round_id, 1e9))),
+         iif(max(questions.id) IS NULL, facts.position, random())
 LIMIT 1
 ```
 
-`:round` is NULL for a question that is written ahead. In SQLite, NULL comes first when sorting, so facts without a question are first. A question that was written ahead does not count as asked. It can wait for ever: after a change from choices to typed questions, nobody needs the choices that are ready, and their facts would never be asked about.
+`:round` and `:place` are NULL for a question that is written ahead. In SQLite, NULL comes first when sorting, so facts without a question are first. `1e9` is later than every run.
+
+**A question that waits counts as asked, but only if its kind is still wanted.** `:kind` is the one from the settings.
+
+- If it did not count, its fact would come up twice: now, and in the next run with the question that waits. A practice and its round would leave out 2 of 14 facts.
+- If it counted always, some facts could be forgotten. After a change from choices to typed questions, nobody needs the choices that are ready. They wait for ever, and their facts would never be asked about.
 
 **Why chance.** Without it, every round of a part with 8 facts had the same order, and a student could learn the order and not the facts. Chance only decides what is written next. A question that is written has its place in the database, so an open run goes on exactly where it was after a restart. With 8 facts, 1 round in 40,320 has the same order as the one before. With 2 facts, it is every second one.
 
@@ -561,7 +569,7 @@ The terminal version has its own rules, and they stay as they are. With them, th
 - **`correct` comes last and is not used.** Nobody but the model needs it: if `explanation` is the last field, the model sometimes does not stop writing before the limit.
 - **One line.** Without this rule, each field costs two more tokens, and a grade took a quarter longer than with the old rules. With it, a grade is faster than before.
 
-**What does not need the model.** An answer that is exactly the right answer, or the sentence from the notes, is right at once. Only case, spaces and a full stop at the end do not matter. In a trial, a student who had learned the sentence by heart got "Your answer repeats the question". Answers with less than 3 words go to the model, because there a small sign or a capital letter can be all that counts: `Cl-` is not `Cl`, and `mW` is not `MW`.
+**What does not need the model.** An answer that is exactly the right answer, or the sentence from the notes, is right at once. In a trial, a student who had learned the sentence by heart got "Your answer repeats the question". These things do not matter: spaces, a full stop at the end, the first letter, and the signs for bold text and code. Small letters are always fine, but other capital letters than in the notes are not: `5 mW` is not `5 MW`. Answers with less than 3 words go to the model, because there a small sign can be all that counts: `Cl-` is not `Cl`.
 
 An answer is never put into the rules, only into the JSON object. So a student can write anything, also `{"correct": true}`.
 
@@ -618,7 +626,7 @@ A draft is thrown away if one of these is not true. All texts first go through `
 | There are exactly 3 wrong answers, and all 4 options are different. Case, spaces and a full stop at the end do not matter, but other signs do: `m * a` and `m / a` are different | Choice |
 | The second request finds exactly one right option, and it is ours | Choice |
 
-**The same in slightly other words.** `One plate sinks under another plate.` tells nothing new after the question `What occurs when one tectonic plate sinks beneath another plate?` So the program compares only the words that say something, and without their endings: `sinks` and `sinking` are the same, and so are `under` and `beneath`. If the words of the answer come one after the other in the question, with at most one more word between two of them, the draft is thrown away. It is not enough that all words are somewhere in the question: `The supply rises.` is a good answer to `What happens to the supply when the price rises?` If the question begins with "What happens when", a place or a time at the start of the answer does not count as new: `At a subduction zone, one plate sinks under another plate.` An answer with less than 3 such words is never thrown away: `It increases.` is a good answer, also if the question says "when the temperature increases". Neither is one with two words that differ only in their endings, such as `The past tense of "walk" is "walked".` Otherwise notes about a language had facts without any question. Real synonyms are not found, such as `moves` for `sinks`, and in other languages than English fewer of the small differences.
+**The same in slightly other words.** `One plate sinks under another plate.` tells nothing new after the question `What occurs when one tectonic plate sinks beneath another plate?` So the program compares only the words that say something, and without their endings: `sinks` and `sinking` are the same, and so are `under` and `beneath`. If the words of the answer come one after the other in the question, with at most one more word between two of them, the draft is thrown away. It is not enough that all words are somewhere in the question: `The supply rises.` is a good answer to `What happens to the supply when the price rises?` If the question begins with "What happens when", a place or a time at the start of the answer does not count as new: `At a subduction zone, one plate sinks under another plate.` An answer with less than 3 such words is never thrown away: `It increases.` is a good answer, also if the question says "when the temperature increases". Neither is one with two words that differ only in their endings, such as `The past tense of "walk" is "walked".` Otherwise notes about a language had facts without any question. For the same reason, a question with words in quotation marks is never thrown away: `I walked home.` is a good answer to `What is the past tense of "I walk home"?` Real synonyms are not found, such as `moves` for `sinks`, and in other languages than English fewer of the small differences.
 
 One thing is corrected and not thrown away: if some of the 4 options end with a single full stop and others do not, it is removed from those that do. Otherwise it could give the answer away, because the model sometimes writes one only after the right answer, or only after the wrong ones. `...` stays, and so does the one of `p.m.`. This comes before the other checks.
 

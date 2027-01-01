@@ -241,6 +241,15 @@ def test_an_answer_that_was_learned_by_heart_needs_no_model(data):
     assert find_answer_to_grade(data) is None
 
 
+def test_an_answer_with_other_signs_goes_to_the_model(data):
+    [part_id] = add_notes(data, Cells=5)
+    change_settings(data, kind="typed", size=5)
+    start_run(data, MODEL, DAY, part_id, "round")
+    save_question(data, 1, "typed", "How do you get C from F?", "C = (F - 32) * 5/9")
+    study = answer_question(data, MODEL, 1, text="C = F - 32 * 5/9")
+    assert study["run"]["waiting"] == "grade"
+
+
 def test_dont_know_for_a_typed_question_needs_no_model(data):
     typed = OPEN_QUESTION | {"kind": "typed", "options": None}
     write_about_rubp(data, "typed")
@@ -303,8 +312,8 @@ def test_each_place_takes_the_oldest_question_of_its_kind(data):
     [part_id] = add_notes(data, Cells=9)
     open_part(data, MODEL, part_id)
     assert write_all(data) == [f"Cells fact number {n}" for n in (1, 2, 3, 4)]
-    change_settings(data, kind="typed")
-    assert write_all(data) == [f"Cells fact number {n}" for n in (5, 6, 7, 8)]
+    for fact_id in (5, 6, 7, 8):
+        save_question(data, fact_id, "typed", f"What is number {fact_id}?", "five")
 
     change_settings(data, kind="mix", size=5)
     study = start_run(data, MODEL, DAY, part_id, "round")
@@ -949,10 +958,57 @@ def test_facts_with_a_question_of_another_kind_are_not_forgotten(data):
     write_all(data)
     first = facts_in_run(data)
     change_settings(data, kind="typed")
+    assert write_all(data) == [f"Cells fact number {n}" for n in (11, 12, 13, 14)]
     finish_run(data, part_id, "round", right=0)
-    second = facts_in_run(data)
-    assert second[:4] == [f"Cells fact number {n}" for n in (11, 12, 13, 14)]
-    assert len(set(first + second)) == 14
+    assert len(set(first + facts_in_run(data))) == 14
+
+
+def test_a_round_does_not_repeat_the_facts_of_the_practice(data):
+    """With the settings of the start, a practice needs 2 of the 4 choices that are ready.
+
+    The other 2 wait for the round. Their facts must not come up in the practice as well.
+    """
+    [part_id] = add_notes(data, Cells=14)
+    open_part(data, MODEL, part_id)
+    write_all(data)
+    finish_run(data, part_id, "practice", right=0)
+    write_all(data)
+    asked = read(data, "SELECT DISTINCT fact_id FROM questions WHERE round_id IS NOT NULL")
+    assert len(asked) == 14
+
+
+def test_a_review_does_not_repeat_the_facts_of_the_one_before(data):
+    [part_id] = add_notes(data, Cells=20)
+    open_part(data, MODEL, part_id)
+    write_all(data)
+    finish_run(data, part_id, "round", right=10)
+    day, reviews = DAY, []
+    for _ in range(6):
+        write_all(data)
+        day += timedelta(days=21)
+        finish_run(data, part_id, "review", right=4, today=day)
+        reviews.append(set(facts_in_run(data)))
+    assert [len(review) for review in reviews] == [4] * 6
+    assert all(not one & next_one for one, next_one in zip(reviews, reviews[1:]))
+
+
+@pytest.mark.parametrize("choices_ahead", [1, 2, 3])
+def test_never_the_same_fact_twice_in_a_row(data, choices_ahead):
+    """Typed questions are ready, and then the student wants both kinds.
+
+    With 1 choice, the second place is empty and the third is not.
+    """
+    [part_id] = add_notes(data, Cells=3)
+    change_settings(data, kind="typed")
+    open_part(data, MODEL, part_id)
+    write_all(data)
+    change_settings(data, kind="mix")
+    for _ in range(choices_ahead):
+        write_question(data)
+    start(data, part_id, "practice")
+    facts = facts_in_run(data)
+    assert len(facts) == 4 and len(set(facts)) == 3
+    assert all(fact != next_fact for fact, next_fact in zip(facts, facts[1:]))
 
 
 def test_the_facts_that_were_not_asked_for_the_longest_time_come_first(data):
