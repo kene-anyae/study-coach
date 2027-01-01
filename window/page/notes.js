@@ -5,6 +5,7 @@ import {
 } from "./basics.js";
 import { RequestError, loadSampleNotes, send } from "./requests.js";
 import { showScreen, state, updateHome } from "./screens.js";
+import { newestSettings } from "./settings.js";
 
 const TYPING_PAUSE = 500; // milliseconds after the last key until the notes are checked
 
@@ -12,7 +13,7 @@ const NOTHING_FOUND = `<p class="soft">The coach shows here what it found in you
 const UNREADABLE_FILE = "This file cannot be opened. Close other programs that use it, or paste "
   + "your notes.";
 
-// What stands in the dialog. It stays after closing, so nobody loses long notes with one wrong key.
+// What stands in the field. It stays after closing, so nobody loses long notes with one wrong key.
 // `source` is the name of the file, or null for pasted notes.
 let draft = { text: "", source: null };
 
@@ -20,10 +21,7 @@ let draft = { text: "", source: null };
 
 export function openNotes() {
   openDialog(`
-    <div class="dialog-head">
-      <h2 id="dialog-title">Add notes</h2>
-      <button class="button second" data-do="close">Close</button>
-    </div>
+    <h2 id="dialog-title">Add notes</h2>
     <p>A line that starts with # is the topic. Lines that start with ## are its parts.</p>
     <input id="file" type="file" accept=".md,.txt,text/plain,text/markdown"
       aria-label="Choose a file" autofocus>
@@ -31,35 +29,48 @@ export function openNotes() {
     <textarea id="notes" rows="7" spellcheck="false"
       placeholder="# Topic&#10;## First part&#10;- A fact&#10;- Another fact"></textarea>
     <div id="found" class="found">${NOTHING_FOUND}</div>
-    <button id="save-notes" class="button" data-do="save-notes" disabled>Add this
-      topic</button>`);
+    <div class="dialog-buttons">
+      <button id="save-notes" class="button" data-do="save-notes" disabled>Add this topic</button>
+      <button class="button second" data-do="close">Close</button>
+    </div>`);
   const file = document.getElementById("file");
   const field = document.getElementById("notes");
   field.value = draft.text;
 
-  let typingTimer;
   field.addEventListener("input", () => {
-    draft.text = field.value;
-    clearTimeout(typingTimer);
+    draft = { ...draft, text: field.value };
+    startOver();
     typingTimer = setTimeout(checkNotes, TYPING_PAUSE);
   });
   field.addEventListener("paste", () => {
     if (field.selectionStart > 0 || field.selectionEnd < field.value.length) return;
     // What is pasted over everything are new notes, which do not come from the file any more.
-    draft.source = null;
+    draft = { ...draft, source: null };
     file.value = "";
   });
   // Without this, the browser does nothing when the same file is chosen again after a correction.
   file.addEventListener("click", () => (file.value = ""));
-  file.addEventListener("change", () => readFile(file.files[0], field));
+  file.addEventListener("change", () => readFile(file.files[0]));
   checkNotes();
 }
 
-let lastRequest = 0; // the number of the newest request about the notes in the dialog
+let typingTimer;
+let lastChange = 0; // the number of the newest text or file. Replies about older ones do not count
+
+/**
+ * There is a new text or file, so the box does not show what is in the field any more. Until it
+ * does, the notes cannot be saved. Return the number of this change.
+ */
+function startOver() {
+  clearTimeout(typingTimer);
+  const button = document.getElementById("save-notes");
+  if (button) button.disabled = true;
+  return ++lastChange;
+}
 
 /** Put the text of a file into the field. The program reads it, because it also knows UTF-16. */
-async function readFile(file, field) {
-  const number = ++lastRequest;
+async function readFile(file) {
+  const number = startOver();
   let text;
   try {
     const content = await file.arrayBuffer().catch(() => {
@@ -67,23 +78,27 @@ async function readFile(file, field) {
     });
     ({ text } = await send("api/notes/read", content));
   } catch (error) {
-    if (number === lastRequest) showFound(problemHtml(error), error.message);
+    if (number === lastChange) showFound(problemHtml(error), error.message);
     return;
   }
-  if (number !== lastRequest) return; // another file was chosen meanwhile
-  draft = { text, source: file.name };
-  field.value = text;
+  if (number === lastChange) changeDraft({ text, source: file.name });
+}
+
+/** Put other notes into the field, also if the dialog is closed now. */
+function changeDraft(notes) {
+  draft = notes;
+  const field = document.getElementById("notes");
+  if (field) field.value = notes.text;
   checkNotes();
 }
 
 /** Show what the program finds in the notes. Nothing is saved. */
 async function checkNotes() {
-  const number = ++lastRequest;
+  const number = startOver();
   const button = document.getElementById("save-notes");
-  if (!button) return; // the dialog shows something else by now
+  if (!button) return; // the dialog is closed, or shows something else by now
   if (draft.text.trim() === "") {
     showFound(NOTHING_FOUND);
-    button.disabled = true;
     return;
   }
 
@@ -91,14 +106,14 @@ async function checkNotes() {
   try {
     found = await send("api/notes/check", draft);
   } catch (error) {
-    if (number !== lastRequest) return;
+    if (number !== lastChange) return;
     showFound(problemHtml(error), error.message);
     // After another error, such as a full disk, the same notes can work at the next try.
     button.disabled = error.code === "notes_invalid" || error.code === "too_large";
     return;
   }
   // The reply about an older text can arrive after the one about a newer text.
-  if (number !== lastRequest) return;
+  if (number !== lastChange) return;
   const facts = found.parts.reduce((sum, part) => sum + part.facts, 0);
   showFound(
     foundHtml(found),
@@ -110,7 +125,7 @@ async function checkNotes() {
 /** Show something in the box below the field. `summary` is for a screen reader. */
 function showFound(html, summary) {
   const box = document.getElementById("found");
-  if (!box) return; // the dialog shows something else by now
+  if (!box) return; // the dialog is closed, or shows something else by now
   box.innerHTML = html;
   if (summary) speak(summary);
 }
@@ -120,7 +135,7 @@ function problemHtml(error) {
 }
 
 function foundHtml(found) {
-  const { size } = state.home.settings;
+  const { size } = newestSettings();
   const parts = found.parts.map(
     (part) => `<li>${nameHtml(part.name)}: ${plural(part.facts, "fact")}</li>`,
   );
@@ -141,18 +156,44 @@ function foundHtml(found) {
 let replacement = null; // the notes that wait for the answer to "Replace?", and the topic's id
 
 /** "Add this topic". If there is one with this name already, ask before anything is replaced. */
-export async function saveNotes() {
-  const notes = { ...draft };
+export async function saveNotes(_, isStillShown) {
+  const notes = draft;
   try {
-    await updateHome("api/notes/save", { ...notes, replace: false });
+    await save(notes, null, isStillShown);
   } catch (error) {
     if (error.code !== "topic_exists") throw error;
     const { replaces } = await send("api/notes/check", notes);
-    replacement = { notes, topicId: replaces.topic_id };
-    askToReplace(replaces);
-    return;
+    if (replaces === null) { // another window has just deleted the old topic
+      await save(notes, null, isStillShown);
+    } else if (isStillShown()) {
+      replacement = { notes, topicId: replaces.topic_id };
+      askToReplace(replaces);
+    }
   }
-  showSavedTopic(state.home.topics.at(-1), "is added"); // a new topic is always the last one
+}
+
+export function replaceNotes(_, isStillShown) {
+  return save(replacement.notes, replacement.topicId, isStillShown);
+}
+
+/** The sample notes of the first start are saved like any other notes. */
+export async function addSample(_, isStillShown) {
+  const text = await loadSampleNotes();
+  await save({ text, source: "sample.md" }, null, isStillShown);
+}
+
+/** Save notes and show their topic. `oldId` is the topic that they replace, or null. */
+async function save(notes, oldId, isStillShown) {
+  await updateHome("api/notes/save", { ...notes, replace: oldId !== null });
+  const { topics } = state.home;
+  const replaced = topics.find((topic) => topic.id === oldId);
+  // A new topic is always the last one. It is also new if another window has deleted the old one.
+  const topic = replaced ?? topics.at(-1);
+  state.topicId = topic.id;
+  if (state.screen === "topics") showScreen("topics"); // the student may be on another one by now
+  if (draft.text === notes.text) changeDraft({ text: "", source: null });
+  if (isStillShown()) closeDialog("main-button");
+  showToast(`"${topic.name}" ${replaced ? "has its new notes" : "is added"}.`);
 }
 
 function askToReplace({ name, removed, restarts }) {
@@ -164,55 +205,29 @@ function askToReplace({ name, removed, restarts }) {
       their progress: ${list(removed)}.</p>` : ""}
     ${restarts.length ? `<p>An open round starts again, because its notes have changed:
       ${list(restarts)}.</p>` : ""}
-    <div class="row">
+    <div class="dialog-buttons">
       <button class="button" data-do="replace-notes">Replace the notes</button>
       <button class="button second" data-do="add-notes" autofocus>Cancel</button>
     </div>`);
 }
 
-export async function replaceNotes() {
-  const { notes, topicId } = replacement;
-  await updateHome("api/notes/save", { ...notes, replace: true });
-  const topic = state.home.topics.find((one) => one.id === topicId);
-  showSavedTopic(topic, "has its new notes");
-}
-
-/** The sample notes of the first start are saved like any other notes. */
-export async function addSample() {
-  const text = await loadSampleNotes();
-  await updateHome("api/notes/save", { text, source: "sample.md", replace: false });
-  showSavedTopic(state.home.topics.at(-1), "is added");
-}
-
-function showSavedTopic(topic, whatHappened) {
-  draft = { text: "", source: null };
-  state.topicId = topic.id;
-  showScreen("topics");
-  closeDialog("main-button");
-  showToast(`"${topic.name}" ${whatHappened}.`);
-}
-
 /* ---------- Deleting a topic ---------- */
 
 export function askToDelete({ id }) {
-  const topic = findTopic(id);
+  const { name } = state.home.topics.find((topic) => topic.id === Number(id));
   openDialog(`
-    <h2 id="dialog-title">Delete "${nameHtml(topic.name)}"?</h2>
+    <h2 id="dialog-title">Delete "${nameHtml(name)}"?</h2>
     <p>Its notes, questions and progress are removed from this computer. Your own file is not
       touched.</p>
-    <div class="row">
-      <button class="button" data-do="delete-topic" data-id="${topic.id}">Delete this topic</button>
+    <div class="dialog-buttons">
+      <button class="button" data-do="delete-topic" data-id="${id}" data-name="${esc(name)}">Delete
+        this topic</button>
       <button class="button second" data-do="close" autofocus>Keep it</button>
     </div>`);
 }
 
-export async function deleteTopic({ id }) {
-  const { name } = findTopic(id);
+export async function deleteTopic({ id, name }, isStillShown) {
   await updateHome("api/topics/delete", { topic_id: Number(id) });
-  closeDialog("main-button");
+  if (isStillShown()) closeDialog("main-button");
   showToast(`"${name}" is deleted.`);
-}
-
-function findTopic(id) {
-  return state.home.topics.find((topic) => topic.id === Number(id));
 }

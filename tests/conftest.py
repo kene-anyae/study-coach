@@ -17,6 +17,16 @@ def browser():
         browser.close()
 
 
+@pytest.fixture(scope="module")
+def context(browser):
+    """The pages of a test file share it. They keep nothing that another page could see."""
+    context = browser.new_context(reduced_motion="reduce")
+    context.clock.install()  # so a test can skip a pause, see type_notes()
+    context.new_page()  # stays open. The next ones then open in a third of the time
+    yield context
+    context.close()
+
+
 class Calendar:
     """Stands in the place of `date` in server.py."""
 
@@ -47,10 +57,9 @@ def expected_errors():
 
 
 @pytest.fixture
-def open_page(browser, server, tmp_path, expected_errors):
+def open_page(browser, context, server, tmp_path, expected_errors):
     """Return a function that opens the page. At the end, only expected errors may have happened."""
-    context = browser.new_context(reduced_motion="reduce")
-    errors, problems = [], []
+    pages, errors, problems = [], [], []
 
     def read_console(message):
         # The browser writes every request that fails into its console.
@@ -60,10 +69,12 @@ def open_page(browser, server, tmp_path, expected_errors):
         else:
             problems.append(message.text)
 
-    def open_page(theme=None, width=1100, height=800):
+    def open_page(theme=None, width=1100, height=800, real_time=False):
         if theme is not None:
             set_theme(server.data, theme)
-        page = context.new_page()
+        # The clock belongs to the context, so a page in real time gets another one.
+        page = browser.new_page(reduced_motion="reduce") if real_time else context.new_page()
+        pages.append(page)
         page.set_viewport_size({"width": width, "height": height})
         page.on("console", read_console)
         page.on("pageerror", lambda error: problems.append(str(error)))
@@ -71,7 +82,8 @@ def open_page(browser, server, tmp_path, expected_errors):
         return page
 
     yield open_page
-    context.close()
+    for page in pages:
+        page.close()
     assert problems == []
     assert errors == expected_errors
     assert not (tmp_path / "errors.log").exists()

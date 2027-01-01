@@ -10,12 +10,17 @@ from window_fakes import (
     DAY,
     MODEL,
     add_notes,
+    button,
+    dialog,
     finish_run,
+    hold,
+    let_go,
     make_notes,
     read,
     running_server,
     start_run,
     take_step,
+    type_notes,
 )
 
 from window.topics import save_notes, save_settings
@@ -29,16 +34,8 @@ def dump(data):
     return {table: read(data, f"SELECT * FROM {table}") for table in ALL_TABLES}
 
 
-def button(page, name):
-    return page.get_by_role("button", name=name, exact=True)
-
-
 def title(page):
     return page.locator("h1")
-
-
-def dialog(page):
-    return page.get_by_role("dialog")
 
 
 def spoken(page):
@@ -49,7 +46,7 @@ def spoken(page):
 def write_notes(page, text):
     """Open the dialog and paste notes."""
     page.click("#main-button, #add-notes" if page.locator("#sample").count() else "#add-notes")
-    page.get_by_label("Or paste them here").fill(text)
+    type_notes(page, text)
 
 
 def choose_file(page, name, content):
@@ -150,6 +147,15 @@ def test_pasted_notes_are_shown_before_anything_is_saved(open_page, server):
     assert read(server.data, "SELECT name FROM topics") == [("Biology",)]
 
 
+def test_notes_are_checked_by_themselves_after_the_last_key(open_page):
+    """In real time. All the other tests skip the pause, see type_notes()."""
+    page = open_page(real_time=True)
+    button(page, "Add my notes").click()
+    field = page.get_by_label("Or paste them here")
+    field.press_sequentially("## Cells\n- Cells have a thin wall.")
+    expect(page.locator("#found li")).to_have_text(["Cells: 1 fact"])
+
+
 def test_no_hints_if_there_is_nothing_to_say(open_page):
     page = open_page()
     write_notes(page, make_notes(Cells=10))
@@ -179,6 +185,7 @@ def test_text_that_is_pasted_over_a_file_does_not_come_from_it(open_page):
     field.press("Control+A")
     field.press("Control+C")
     field.press("Control+V")
+    page.clock.run_for(500)
     expect(page.locator("#found h3")).to_have_text("My notes")
     expect(page.get_by_label("Choose a file")).to_have_value("")
 
@@ -207,6 +214,7 @@ def test_notes_that_cannot_be_used_say_why_and_stay(open_page, server, expected_
 
     field.press("End")
     field.press_sequentially("\n## Cells\n- Cells have a thin wall.")
+    page.clock.run_for(500)
     expect(page.locator("#found li")).to_have_text(["Cells: 1 fact"])
     expect(button(page, "Add this topic")).to_be_enabled()
 
@@ -217,7 +225,7 @@ def test_notes_that_cannot_be_used_say_why_and_stay(open_page, server, expected_
     )
     expect(field).to_have_value("# Only a topic\n## Cells\n- Cells have a thin wall.")
 
-    field.fill("")
+    type_notes(page, "")
     expect(page.locator("#found")).to_have_text("The coach shows here what it found in your notes.")
     expect(button(page, "Add this topic")).to_be_disabled()
     assert read(server.data, "SELECT * FROM topics") == []
@@ -234,6 +242,7 @@ def test_the_largest_notes_that_are_allowed(open_page, expected_errors):
             "(field, text) => { field.value = text; field.dispatchEvent(new Event('input')); }",
             text,
         )
+        page.clock.run_for(500)
 
     text = make_notes(Cells=20_000)
     text += "\n\n" + "x" * (999_998 - len(text))  # too long for a fact
@@ -256,30 +265,22 @@ def test_the_largest_notes_that_are_allowed(open_page, expected_errors):
 
 def test_an_older_check_does_not_replace_a_newer_one(open_page):
     page = open_page()
-    waiting = []
-    page.route("**/api/notes/check", waiting.append, times=1)
-    with page.expect_request("**/api/notes/check"):
+    with hold(page, "api/notes/check") as waiting:
         write_notes(page, make_notes(Old=3))
-    page.get_by_label("Or paste them here").fill(make_notes(New=5))
+    type_notes(page, make_notes(New=5))
     expect(page.locator("#found li")).to_have_text(["New: 5 facts"])
-    with page.expect_response("**/api/notes/check"):
-        waiting[0].continue_()
-    page.evaluate("() => new Promise((done) => setTimeout(done))")  # the page has read the reply
+    let_go(page, waiting)
     expect(page.locator("#found li")).to_have_text(["New: 5 facts"])
 
 
 def test_an_older_file_does_not_replace_a_newer_one(open_page):
     page = open_page()
     button(page, "Add my notes").click()
-    waiting = []
-    page.route("**/api/notes/read", waiting.append, times=1)
-    with page.expect_request("**/api/notes/read"):
+    with hold(page, "api/notes/read") as waiting:
         choose_file(page, "old.md", make_notes(Old=3).encode())
     choose_file(page, "new.md", make_notes(New=5).encode())
     expect(page.locator("#found li")).to_have_text(["New: 5 facts"])
-    with page.expect_response("**/api/notes/read"):
-        waiting[0].continue_()
-    page.evaluate("() => new Promise((done) => setTimeout(done))")  # the page has read the reply
+    let_go(page, waiting)
     expect(page.get_by_label("Or paste them here")).to_have_value(make_notes(New=5))
 
 
@@ -575,24 +576,20 @@ def test_each_setting_is_saved_at_once_and_is_there_after_a_restart(open_page, s
 def test_the_theme_changes_before_it_is_saved(open_page):
     page = open_page()
     button(page, "Settings").click()
-    waiting = []
-    page.route("**/api/settings", waiting.append, times=1)
-    with page.expect_request("**/api/settings"):
+    with hold(page, "api/settings") as waiting:
         dialog(page).get_by_label("Daylight").click()
     expect(page.locator("body")).to_have_css("--bg", "#ffffff")
-    with page.expect_response("**/api/settings"):
-        waiting[0].continue_()
+    let_go(page, waiting)
 
 
 def test_the_last_of_many_quick_clicks_is_saved(open_page, server):
     page = open_page()
     button(page, "Settings").click()
-    waiting = []
-    page.route("**/api/settings", waiting.append, times=1)
     sent = []
     page.on("request", lambda request: sent.append(json.loads(request.post_data)["size"]))
-    for size in ["5", "15", "10", "5"]:
-        dialog(page).get_by_label(size, exact=True).click()
+    with hold(page, "api/settings") as waiting:
+        for size in ["5", "15", "10", "5"]:
+            dialog(page).get_by_label(size, exact=True).click()
     # The others wait for the first one. Otherwise the program could save them in another order.
     assert sent == [5]
     with page.expect_response(
@@ -662,6 +659,7 @@ def test_everything_works_with_the_keyboard_alone(open_page, server, expected_er
     expect(page.get_by_label("Choose a file")).to_be_focused()
     page.keyboard.press("Tab")
     page.keyboard.insert_text(make_notes(Cells=3, Plants=3))
+    page.clock.run_for(500)
     expect(button(page, "Add this topic")).to_be_enabled()
     press_tab_until(page, button(page, "Add this topic"))
     page.keyboard.press("Enter")
@@ -671,6 +669,7 @@ def test_everything_works_with_the_keyboard_alone(open_page, server, expected_er
     page.keyboard.press("Enter")
     page.keyboard.press("Tab")
     page.keyboard.insert_text(make_notes(Cells=3))
+    page.clock.run_for(500)
     expect(button(page, "Add this topic")).to_be_enabled()
     press_tab_until(page, button(page, "Add this topic"))
     page.keyboard.press("Enter")

@@ -164,9 +164,7 @@ def save_settings(
     theme: str,
 ) -> dict:
     """Save all five settings and return Home."""
-    switches_fit = isinstance(practice, bool) and isinstance(reviews, bool)
-    themes = list(THEMES)  # looking up something like [] in the dictionary itself is a TypeError
-    if kind not in KINDS or size not in SIZES or theme not in themes or not switches_fit:
+    if kind not in KINDS or size not in SIZES or theme not in THEMES:
         raise RequestError("invalid")
     with data.transaction() as connection:
         connection.execute(
@@ -184,9 +182,12 @@ def read_file(content: bytes) -> dict:
     if len(content) > MAX_FILE_BYTES:
         raise notes_error(MESSAGES["too_large"])
     try:
-        return {"text": decode(content)}
+        text = decode(content)
     except NotesError as error:
         raise notes_error(str(error)) from error
+    if not text.strip():
+        raise notes_error("This file is empty.")
+    return {"text": text}
 
 
 def check_notes(data: Data, text: str, source: str | None) -> dict:

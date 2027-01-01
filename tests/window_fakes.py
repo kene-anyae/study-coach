@@ -224,6 +224,46 @@ def finish_run(data, part_id, type, right, today=DAY):
     return study
 
 
+# For the tests in the browser. `page` is a page of Playwright.
+
+
+def button(page, name):
+    return page.get_by_role("button", name=name, exact=True)
+
+
+def dialog(page):
+    return page.get_by_role("dialog")
+
+
+def type_notes(page, text):
+    """Write notes into the field, and skip the pause before the page checks them."""
+    page.get_by_label("Or paste them here").fill(text)
+    page.clock.run_for(500)
+
+
+@contextmanager
+def hold(page, path):
+    """Hold the request for this path that the `with` block sends. Its route is in the list."""
+    waiting = []
+    page.route(f"**/{path}", waiting.append, times=1)
+    with page.expect_request(f"**/{path}"):
+        yield waiting
+    let_the_page_work(page)  # Playwright calls waiting.append() a moment later
+
+
+def let_go(page, waiting):
+    """Send the request that waits, and return when the page has worked with the reply."""
+    [route] = waiting
+    with page.expect_request_finished(lambda request: request == route.request):
+        route.continue_()
+    let_the_page_work(page)
+
+
+def let_the_page_work(page):
+    """Wait until the page has done everything that follows from the last click or reply."""
+    page.evaluate("() => new Promise((done) => setTimeout(done))")
+
+
 def set_theme(data, theme):
     with data.transaction() as connection:
         connection.execute("UPDATE settings SET theme = ?", (theme,))

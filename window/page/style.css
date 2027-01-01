@@ -200,10 +200,11 @@ nav svg {
   stroke-linecap: round;
 }
 main {
+  --end: 40px;
   grid-area: main;
   overflow-y: auto;
-  padding: 14px 16px 40px;
-  scroll-padding-bottom: 90px; /* what has the focus is not below a button that stays in view */
+  padding: 14px 16px var(--end);
+  scroll-padding-bottom: 110px; /* what has the focus is not behind something that stays in view */
   outline: 0;
 }
 main > * {
@@ -243,7 +244,8 @@ main > * {
     background: var(--field);
   }
   main {
-    padding: 24px 28px 56px;
+    --end: 56px;
+    padding: 24px 28px var(--end);
   }
 }
 
@@ -329,7 +331,7 @@ main > * {
 .button.second:hover {
   box-shadow: inset 0 0 0 1px var(--link);
 }
-.button:disabled {
+.button:disabled, .button[aria-disabled=true] {
   background: var(--field);
   color: var(--soft);
   box-shadow: var(--lit);
@@ -381,12 +383,21 @@ button.part:hover b {
   width: 2px;
   background: var(--ink);
 }
-#main-button, #add-notes { /* stay in view below a long list */
+.next-step { /* with the main button of a topic, which stays in view below a long list */
   position: sticky;
-  bottom: -26px; /* counted from the space that `main` has at its end */
+  bottom: calc(-1 * var(--end)); /* at the very bottom, without the space that `main` has there */
+  margin: -12px -20px; /* as wide as the card */
+  padding: 12px 20px;
+  container-type: scroll-state;
 }
-.home #main-button {
-  justify-self: start;
+@container scroll-state(stuck: bottom) {
+  .next-step::before { /* hides the list. The glass of the card would let it shine through */
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--bg);
+  }
 }
 #main-button span { /* a very long name ends after two lines. The list has all of it */
   display: -webkit-box;
@@ -563,6 +574,9 @@ textarea, .written { /* .written is what the student has sent */
   background: var(--raised);
   resize: vertical;
 }
+textarea::placeholder {
+  color: var(--soft);
+}
 textarea:focus {
   border-color: var(--link);
   box-shadow: 0 0 0 1px var(--link);
@@ -636,6 +650,10 @@ textarea:focus {
 
 /* From here on, Topics and Progress have two columns. */
 @media (min-width: 900px) {
+  .add-notes { /* stays in view below a long list */
+    position: sticky;
+    bottom: -26px; /* counted from the space that `main` has at its end */
+  }
   .home {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     gap: 36px;
@@ -653,7 +671,7 @@ dialog {
   width: min(560px, 100vw - 24px);
   max-height: 88vh;
   padding: 0;
-  overflow-y: auto;
+  overflow: hidden;
   border: 0;
   border-radius: 22px;
   background: var(--over);
@@ -661,13 +679,30 @@ dialog {
   backdrop-filter: blur(30px) saturate(1.5);
   box-shadow: var(--lit), 0 40px 80px -30px #000;
 }
+dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
 dialog::backdrop {
   background: #0007;
 }
-.dialog-body {
+.dialog-body { /* only this scrolls, so an error below it is always in view */
   display: grid;
+  grid-auto-rows: max-content; /* the field for the notes does not get smaller instead */
   gap: 20px;
   padding: 20px;
+  overflow-y: auto;
+  scroll-padding-bottom: 90px;
+}
+.dialog-buttons { /* stay in view at the bottom, and hide what scrolls behind them */
+  position: sticky;
+  bottom: -20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 -20px -20px;
+  padding: 12px 20px 20px;
+  background: var(--bg);
 }
 .dialog-head {
   display: flex;
@@ -805,9 +840,10 @@ legend {
 .found:has(.problem), .dialog-error {
   background: var(--wrong-back);
 }
-.dialog-error { /* why a request failed. It stays in view at the bottom of the dialog */
-  position: sticky;
-  bottom: 0;
+.dialog-error { /* why a request failed */
+  flex: none;
+  max-height: 40vh;
+  overflow-y: auto;
   padding: 14px 20px;
   font-weight: 700;
 }
@@ -815,12 +851,12 @@ legend {
   display: none;
 }
 #toast {
-  position: fixed;
-  left: 50%;
-  bottom: 86px;
+  inset: auto auto 86px 50%;
   width: max-content;
   max-width: calc(100vw - 32px);
+  margin: 0;
   padding: 12px 18px;
+  border: 0;
   border-radius: 12px;
   background: var(--ink);
   color: var(--bg);
@@ -828,8 +864,23 @@ legend {
   transform: translateX(-50%);
   pointer-events: none;
 }
-#toast:empty {
-  display: none;
+
+/* A window with very little height, for example with text at 200 %: nothing stays in view, and the
+   whole page scrolls. Otherwise the navigation and the buttons would leave no room for the rest. */
+@media (max-height: 400px) {
+  #app {
+    display: block;
+    height: auto;
+  }
+  main {
+    overflow: visible;
+  }
+  .next-step, .add-notes, .dialog-buttons {
+    position: static;
+  }
+  #toast {
+    bottom: 12px;
+  }
 }
 
 /* ---------- What the student has set in Windows ---------- */
@@ -856,5 +907,21 @@ legend {
   }
   .topic[aria-pressed=true], :checked + .tile {
     border: 3px solid var(--link);
+  }
+}
+@media (forced-colors: active) {
+  dialog, .card, .button, .icon-button, .topic, .choice, .found, .bar, ::file-selector-button,
+  #toast {
+    border: 1px solid;
+  }
+  .button:disabled, .button[aria-disabled=true] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+  .bar i, .bar.done i {
+    background: Highlight;
+  }
+  .bar::after {
+    background: CanvasText;
   }
 }

@@ -44,15 +44,17 @@ let toastTimer;
 /** Show a short message at the bottom. A longer one stays longer. */
 export function showToast(text) {
   toast.textContent = text;
+  toast.hidePopover(); // what is shown last lies above everything else
+  toast.showPopover();
   speak(text);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.textContent = ""), Math.max(3600, text.length * 80));
+  toastTimer = setTimeout(() => toast.hidePopover(), Math.max(3600, text.length * 80));
 }
 
-/** Show why a request failed: in the dialog if one is open, otherwise at the bottom. */
-export function showError(error) {
+/** Show why a request failed: in the dialog if it came from there, otherwise at the bottom. */
+export function showError(error, isFromDialog = false) {
   if (!(error instanceof RequestError)) throw error; // a mistake in our own code
-  if (dialog.open) {
+  if (isFromDialog) {
     dialogError.textContent = error.message;
     speak(error.message);
   } else {
@@ -86,21 +88,36 @@ export function openDialog(html) {
   dialog.showModal();
 }
 
+/**
+ * Return a function that says if the dialog is open and still shows the same as now. A reply can
+ * come late: then the student has closed the dialog, or it shows something else.
+ */
+export function watchDialog() {
+  const content = dialogBody.firstElementChild;
+  return () => dialog.open && dialogBody.firstElementChild === content;
+}
+
 /** Close the dialog. The focus goes back to the button that opened it, or to `focusId`. */
 export function closeDialog(focusId = focusAfterDialog) {
   focusAfterDialog = focusId;
-  if (dialog.open) dialog.close();
-  else focusOn(focusId); // the student has closed it while the request was running
+  dialog.close();
 }
 
-// Also after the Escape key and after a click next to the dialog.
+// Also after the Escape key.
 dialog.addEventListener("close", () => {
+  dialogBody.replaceChildren(); // so a late reply finds nothing here that it could change
   document.body.append(spoken);
   focusOn(focusAfterDialog);
 });
 
-function focusOn(id) {
-  // By its id, because the screen may have been drawn again since then.
-  const element = document.getElementById(id) ?? main;
+// A click next to the dialog closes it. The second click of a double click does not, because the
+// first one may have opened it. The browser's own closedby="any" makes no difference there.
+dialog.addEventListener("mousedown", (event) => {
+  if (event.target === dialog && event.detail === 1) closeDialog();
+});
+
+/** Put the focus on the element with this id, or on the main button if it is gone. */
+export function focusOn(id) {
+  const element = document.getElementById(id) ?? document.getElementById("main-button") ?? main;
   element.focus({ preventScroll: true });
 }
