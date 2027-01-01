@@ -157,7 +157,7 @@ class CoachModel:
                 f"The connection to Ollama was lost ({error}). {TRY_AGAIN}", reason="lost"
             ) from error
         except ollama.ResponseError as error:
-            message = error.error or f"HTTP status {error.status_code}"
+            message = str(error.error or f"HTTP status {error.status_code}")
             raise ModelError(
                 f"Ollama reports an error: {message}. {TRY_AGAIN}",
                 reason="ollama_error",

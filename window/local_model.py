@@ -3,6 +3,7 @@
 Only the worker's thread imports this file, because the packages for it need 1 to 2 seconds.
 """
 
+import threading
 from collections.abc import Callable
 from contextlib import suppress
 
@@ -37,7 +38,7 @@ MODEL = "qwen3.5:4b"
 MAX_TOKENS = 700  # for one reply. A choice does not fit into the 400 of the terminal version
 
 DOWNLOAD_TIMEOUT = 60  # seconds of silence
-FREE_TIMEOUT = 0.4  # seconds to connect, and again for the reply. So it is never more than 1
+FREE_TIMEOUT = 0.4  # seconds to connect, and again for the reply
 
 
 class Progress(BaseModel):
@@ -105,13 +106,16 @@ class LocalModel:
     ) -> Draft | None:
         """Return a new question about the fact, or None if 3 tries were not enough.
 
-        `between` is called between the two requests of a choice.
+        `between` is called before every request except the first one, so a grade waits only for
+        the one that is running.
         """
         rules, form = (
             (CHOICE_RULES, ChoiceDraft) if kind == "choice" else (TYPED_RULES, TypedDraft)
         )
         notes = choose_notes(facts, fact)
-        for _ in range(MAX_TRIES):
+        for number in range(MAX_TRIES):
+            if number > 0:
+                between()
             data = {"category": part, "notes": notes, "fact": fact, "already_asked": asked}
             reply = self._ask_once(rules, data, form)
             if reply is None:
@@ -138,6 +142,13 @@ class LocalModel:
 
     def free_memory(self) -> None:
         """Let Ollama free about 4 GB now, and not in 5 minutes. Errors do not matter here."""
+        # In a thread, because httpx counts the seconds anew for each part of a slow reply. Nobody
+        # needs the reply, so the program does not have to wait for its end.
+        thread = threading.Thread(target=self._send_free_memory, daemon=True)
+        thread.start()
+        thread.join(2 * FREE_TIMEOUT)
+
+    def _send_free_memory(self) -> None:
         with (
             suppress(httpx.HTTPError, httpx.InvalidURL),
             self._connect(FREE_TIMEOUT) as client,

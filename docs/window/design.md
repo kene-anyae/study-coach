@@ -95,7 +95,7 @@ The new tests stay directly in `tests`, because pytest needs different file name
 5. **Worker.** It imports `coach.model` inside its thread. That takes 1.1 to 1.7 seconds, and the window does not wait for it.
 6. **Window.** Title `Study Coach`, icon `coach.ico`, 1100 x 800 but never larger than the screen minus 40 x 80, at least 380 x 480. The background is the color of the theme, so there is no white flash. Text can be selected, and Ctrl with the mouse wheel zooms. `private_mode=False` and `storage_path=<folder>\webview`, because the other mode builds its folder anew at each start.
 7. A small thread waits for the event of step 2. When it is set, it restores the window if it is minimized and brings it to the front.
-8. **End.** `webview.start()` returns when the window is closed. Then: close the database (this waits for a save that is under way), tell Ollama to free the model if we have used it (at most 1 second, errors are ignored), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`.
+8. **End.** `webview.start()` returns when the window is closed. Then: stop the worker and free the model's memory with `worker.close()` (at most 1 second, errors are ignored), close the database (this waits for a save that is under way), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`. The worker comes first, because otherwise a question that is being written would be saved into a closed database.
 
 **Why such a hard end?** Python's usual end took up to several seconds here, because .NET and LangChain clean up first. A double click in that time would do nothing. This way it takes 0.08 seconds. Nothing can be lost, because the database is closed already. A request that is still running ends with the program, and Ollama stops working on it at once.
 
@@ -429,7 +429,7 @@ Before each step it looks into the database. The first line that fits is done:
 
 - **Line 3 is the whole trick.** The 4 questions are written while the student reads the notes, and the next 4 while the student answers the last ones. After a round that was mastered, they wait for the review. There is no queue and no plan that could get out of step with the database.
 - **When a run starts**, each place takes the oldest question of its kind that was written ahead. The worker fills the other places.
-- **A grade never waits for a whole question.** Writing a choice has two requests, and between them the worker grades first. So a student waits at most about 4 seconds longer than the grade itself takes.
+- **A grade never waits for a whole question.** Writing one can take several requests: a choice has two, and a draft that is thrown away needs new ones. Before each request except the first, the worker grades a waiting answer. So a student waits only for the one request that is running, at most about 4 seconds longer than the grade itself takes.
 
 **How long the student waits.** A choice takes about 7 seconds, a typed question 1, a grade 1. Someone who opens a part and starts at once sees the first question after about 7 seconds. Someone who reads for half a minute finds 4 questions ready. The very first request after a pause takes about 5 seconds more here, and up to a minute on a slow computer, because the model is loaded into memory.
 
@@ -559,7 +559,7 @@ class LocalModel:
     def free_memory(self) -> None: ...
 ```
 
-`between` is called between the two requests of a choice. That is where a waiting grade is done.
+`between` is called before every request except the first one of a question. That is where a waiting grade is done, and where the message for a problem goes away.
 
 ### What the student sees
 
@@ -572,7 +572,7 @@ class LocalModel:
 | `not_installed` | **Ollama is missing.** Study Coach uses a free program called Ollama to write and grade questions on this computer. Install it once. Study Coach then finds it by itself. | Get Ollama, Check again |
 | `not_running` | **Ollama is not running.** Open Ollama from the Start menu. Study Coach then finds it by itself. | Check again |
 | `not_ollama` | **Another program is in the way.** It uses the place where Ollama should answer (port 11434). Close that program, or restart Ollama. | Check again |
-| `missing` | **One download is left.** The coach needs a language model that runs on this computer. It has 3.3 GB and is downloaded once. | Download 3.3 GB |
+| `missing` | **One download is left.** The coach needs a language model that runs on this computer. It has 3.3 GB and is downloaded once. | Download 3.3 GB. If `done` is not null: Go on with the download |
 | `downloading` | **Downloading the model.** 1.2 of 3.3 GB. You can add notes in the meantime. If you stop or close the window, it goes on from here next time. | Stop |
 | `trouble` | **The coach has a problem.** One of the texts below. Your answers are saved. | Try again |
 
@@ -594,6 +594,7 @@ Topics, progress, settings and adding notes never wait for the model. Neither do
 - The worker sends `POST /api/pull` with `{"model": "qwen3.5:4b"}` and reads one JSON object for each line. `total` and `completed` come for each `digest`. The page shows the sums. A line without `completed` counts as 0.
 - **Stop:** close the connection. Ollama then stops and keeps what it has. The next start goes on from there. Closing the window does the same.
 - **Errors** come with status 200 and a line `{"error": "..."}`. The state goes back to `missing`, with `The download has stopped. Ollama says: ...` and the button "Go on with the download". The same if the connection ends or nothing arrives for 60 seconds.
+- **Which button:** in the state `missing`, `done` and `total` keep the last numbers after a download that was stopped or broke off since the program started. Then the button says "Go on with the download". Otherwise they are null, and it says "Download 3.3 GB".
 - It is finished when `check()` finds the model, not when the last line says so.
 
 ### Closing
@@ -749,7 +750,7 @@ No test needs Ollama, a model or the internet. All of the window's tests: `.venv
 | Killed program | `window_crash_child.py` runs in its own process and ends itself with `os._exit(9)` at a chosen moment of the table in [When something is saved](#when-something-is-saved). Then the file is opened again and the answers are counted |
 | The window | One test starts the real window with its own `STUDY_COACH_DATA`, starts it a second time, closes it, and checks that no process is left |
 
-**How the fake model gets in.** `Worker(data, make_model)` calls `make_model()` in its thread. The program passes `LocalModel`, the tests pass a function that returns their `FakeModel`. It writes numbered questions: the right option is always `right`, and a typed answer is correct if it is `right`. A test can tell it to fail, to lose the connection, to report a missing model, or to wait until the test lets it go on. There is no switch for it in the program.
+**How the fake model gets in.** `Worker(data, make_model, folder)` calls `make_model()` in its thread. The program passes `make_local_model`, the tests pass a function that returns their `FakeModel`. It writes numbered questions: the right option is always `right`, and a typed answer is correct if it is `right`. A test can tell it to fail, to lose the connection, to report a missing model, or to wait until the test lets it go on. There is no switch for it in the program.
 
 **Why Playwright.** It waits for the page by itself, installs on Python 3.14, and starts the Edge of Windows with `channel="msedge"`. GitHub's `windows-latest` has Edge too. One browser for the whole run and a new page for each test: 21 small tests took 7 seconds.
 

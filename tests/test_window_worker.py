@@ -384,6 +384,30 @@ def test_a_question_that_was_interrupted(data, worker, model, reason):
     assert count_questions(data) == (0, 2)
 
 
+def test_a_problem_is_over_with_the_first_request_and_not_with_the_whole_question(
+    data, worker, model
+):
+    open_part(data, MODEL, add_notes(data, Cells=5)[0])
+    model.problems["write"] = LOST
+    run(worker)
+    model.problems.clear()
+    worker.step()  # finds Ollama again
+    seen = []
+    write = model.write
+
+    def watched_write(*arguments, between):
+        def watched_between():
+            seen.append(worker.model_state()["state"])
+            between()
+            seen.append(worker.model_state()["state"])
+
+        return write(*arguments, between=watched_between)
+
+    model.write = watched_write
+    worker.step()
+    assert seen == ["trouble", "ready"]
+
+
 def test_a_problem_that_stays_is_tried_again_without_a_busy_loop(data, worker, model):
     start(data, add_notes(data, Cells=5)[0])
     model.problems["write"] = LOST
@@ -623,6 +647,7 @@ def test_a_stop_and_going_on(data, worker, model, without_model):
     shown = worker.model_state()
     assert shown["state"] == "missing"
     assert shown["text"] == STATES["missing"][1]  # nothing is wrong
+    assert (shown["done"], shown["total"]) == (1_200_000_000, SIZE)
 
     model.progress = [(1_300_000_000, SIZE)]
     worker.start_download()
@@ -637,6 +662,19 @@ def test_a_stop_before_the_download_has_begun(data, worker, model, without_model
     worker.step()
     assert model.calls == ["check"]
     assert worker.model_state()["text"] == STATES["missing"][1]
+
+
+def test_a_line_that_comes_after_a_stop_changes_nothing(data, worker, model, without_model):
+    def progress():
+        yield 1_200_000_000, SIZE
+        worker.stop_download()
+        yield 1_300_000_000, SIZE
+
+    model.progress = progress()
+    worker.start_download()
+    worker.step()  # only the download. The next step would look for the model
+    shown = worker.model_state()
+    assert (shown["state"], shown["done"]) == ("missing", 1_200_000_000)
 
 
 def test_a_stop_before_the_first_line(data, worker, model, without_model):
@@ -685,7 +723,7 @@ def test_a_download_that_fails(data, worker, model, without_model, error, text):
     assert run(worker) == 5  # the text stays until the next try
     shown = worker.model_state()
     assert (shown["state"], shown["title"]) == ("missing", "One download is left")
-    assert (shown["text"], shown["done"]) == (text, None)
+    assert (shown["text"], shown["done"], shown["total"]) == (text, 0, None)
 
     del model.problems["download"]
     worker.start_download()
@@ -707,6 +745,42 @@ def test_a_stop_after_a_problem_shows_the_usual_text(data, worker, model, withou
     worker.start_download()
     run(worker)
     assert worker.model_state()["text"] == STATES["missing"][1]
+
+
+def test_a_new_start_forgets_the_old_problem(data, worker, model, without_model):
+    model.problems["download"] = LOST
+    worker.start_download()
+    run(worker)
+    assert worker.model_state()["text"].startswith(STOPPED)
+
+    worker.start_download()
+    worker.stop_download()  # before the thread has begun
+    run(worker)
+    assert worker.model_state()["text"] == STATES["missing"][1]
+
+
+def test_the_numbers_stay_until_the_download_is_complete(data, worker, model, without_model):
+    def numbers_if(problem):
+        """Let the worker look for the model. Return the numbers that the page gets then."""
+        model.problems["check"] = problem
+        run(worker)
+        return worker.model_state()["done"], worker.model_state()["total"]
+
+    def progress():
+        yield 1_200_000_000, SIZE
+        raise LOST
+
+    model.progress = progress()
+    worker.start_download()
+    assert numbers_if(MISSING) == (1_200_000_000, SIZE)
+    assert numbers_if(ModelError("", "not_running")) == (None, None)
+    assert numbers_if(MISSING) == (1_200_000_000, SIZE)
+
+    model.progress = [(SIZE, SIZE)]
+    worker.start_download()
+    run(worker)
+    assert worker.model_state() == MODEL
+    assert numbers_if(MISSING) == (None, None)  # the student has deleted the model in Ollama
 
 
 def test_a_download_that_ends_without_the_model(data, worker, model, without_model):
@@ -803,6 +877,20 @@ def test_the_memory_is_freed_only_if_the_model_was_used(data, worker, model):
     assert model.calls[-1] == "free_memory"
 
 
+def test_the_memory_is_freed_if_the_model_has_only_graded(data, worker, model, log):
+    change_settings(data, kind="typed")
+    start(data, add_notes(data, Cells=1)[0])
+    run(worker)
+    answer(data)
+    model.calls.clear()
+
+    after_restart = Worker(data, lambda: model, log.parent)
+    after_restart.step()
+    after_restart.step()
+    after_restart.close()
+    assert model.calls == ["check", "grade", "free_memory"]
+
+
 # The thread
 
 
@@ -893,6 +981,21 @@ def test_something_that_changes_just_before_the_rest_is_not_missed(
     thread_worker.wait_for_rest()
     thread_worker.wait_for_rest()
     assert count_questions(data) == (4, 0)
+
+
+@pytest.mark.parametrize(
+    "state, click", [("not_running", "check_again"), ("missing", "start_download")]
+)
+def test_a_click_ends_the_rest(model, thread_worker, monkeypatch, state, click):
+    monkeypatch.setattr("window.worker.LOOK_PAUSE", 60)
+    model.problems["check"] = ModelError("", state)
+    thread_worker.start()
+    assert thread_worker.wait_for_rest() == 60
+    if state == "not_running":
+        model.problems.clear()  # the student has opened Ollama
+    getattr(thread_worker, click)()
+    thread_worker.wait_for_rest()
+    assert thread_worker.model_state() == MODEL
 
 
 def test_closing_does_not_wait_for_a_question(data, model, thread_worker, log):

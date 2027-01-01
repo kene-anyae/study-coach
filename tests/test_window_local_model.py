@@ -3,6 +3,7 @@
 import json
 import shutil
 import socket
+import threading
 
 import httpx
 import pytest
@@ -189,11 +190,18 @@ def test_the_list_of_earlier_questions_is_not_changed():
     assert asked == ["What is RuBP?"]
 
 
-def test_something_can_be_done_between_the_two_requests():
-    fake = AnsweringOllama(reply(CHOICE), [], reply(CHOICE), ["five"])
+@pytest.mark.parametrize(
+    "kind, answers",
+    [
+        ("choice", [reply(CHOICE), [], reply(CHOICE), ["five"]]),
+        ("typed", [model_reply("no"), reply(TYPED | {"right_answer": QUESTION}), reply(TYPED)]),
+    ],
+)
+def test_something_can_be_done_before_every_request_except_the_first(kind, answers):
+    fake = AnsweringOllama(*answers)
     moments = []
-    write(fake, between=lambda: moments.append(len(fake.requests)))
-    assert moments == [1, 3]
+    write(fake, kind, between=lambda: moments.append(len(fake.requests)))
+    assert moments == list(range(1, len(answers)))
 
 
 @pytest.mark.parametrize("error", [ValueError("a bug"), ModelError("lost", "lost")])
@@ -285,6 +293,11 @@ def test_reasons_if_nothing_listens_on_the_port(monkeypatch, tmp_path, program, 
         (httpx.RemoteProtocolError("closed"), "lost", None),
         (httpx.Response(307, headers={"location": "localhost:3000"}), "lost", None),
         (httpx.Response(500, json={"error": "out of memory"}), "ollama_error", "out of memory"),
+        (
+            httpx.Response(500, json={"error": {"message": "x"}}),
+            "ollama_error",
+            "{'message': 'x'}",
+        ),
         (httpx.Response(200, text='{"error": "stopped"}\n'), "ollama_error", "stopped"),
         (httpx.Response(503), "ollama_error", "HTTP status 503"),
         (httpx.Response(200, text="<html>Hello</html>"), "unreadable", None),
@@ -430,6 +443,25 @@ def test_the_memory_is_freed():
 )
 def test_an_error_while_the_memory_is_freed_does_not_matter(answer):
     assert LocalModel(FakeOllama(answer).transport).free_memory() is None
+
+
+def test_freeing_the_memory_does_not_wait_for_a_reply_that_comes_byte_by_byte(monkeypatch):
+    monkeypatch.setattr("window.local_model.FREE_TIMEOUT", 0.02)
+    nobody_waits = threading.Event()
+    waited_until_the_end = []
+
+    def slow_reply():
+        for _ in range(50):  # for a second, if somebody waits for it
+            yield b" "
+            if nobody_waits.wait(timeout=0.02):
+                return
+        waited_until_the_end.append(True)
+
+    fake = FakeOllama(httpx.Response(200, content=slow_reply()))
+    LocalModel(fake.transport).free_memory()
+    nobody_waits.set()
+    assert fake.urls() == [f"{URL}/api/generate"]
+    assert not waited_until_the_end
 
 
 # Everything stays on this computer

@@ -392,7 +392,9 @@ The page sends this every second while the state is not `ready` and no run is wa
 {"state": "downloading", "title": "Downloading the model", "text": "You can add notes in the meantime. If you stop or close the window, it goes on from here next time.", "done": 1200000000, "total": 3324162340}
 ```
 
-`state` is one of `checking`, `ready`, `not_installed`, `not_running`, `not_ollama`, `missing`, `downloading` and `trouble`. The titles and texts are in [design.md](design.md#what-the-student-sees). The page shows them as they are, and chooses the buttons by `state`. `done` and `total` are bytes, and only there while it is downloading. `total` is null until Ollama has said it.
+`state` is one of `checking`, `ready`, `not_installed`, `not_running`, `not_ollama`, `missing`, `downloading` and `trouble`. The titles and texts are in [design.md](design.md#what-the-student-sees). The page shows them as they are, and chooses the buttons by `state`. `done` and `total` are bytes. They are there while it is downloading. In the state `missing` they keep the last numbers after a download that was stopped or broke off since the program started. Otherwise they are null. `total` is also null until Ollama has said it.
+
+In the state `missing`, the button says "Go on with the download" if `done` is not null, and "Download 3.3 GB" if it is. `done` can be 0, if the download ended before its first byte.
 
 ### POST api/model/check
 

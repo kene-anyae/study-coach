@@ -115,15 +115,16 @@ class Worker:
         self._is_closed = False
         self._is_checked = False  # Ollama was there when we looked, and nothing has failed since
         self._has_used_model = False
+        self._has_noticed_stop = False  # during the download that is running
         # Other threads read this, so it is always replaced and never changed.
         self._failed_facts = frozenset()  # since the last question that was good
 
         # The download belongs to two threads: one reads it, and another one stops it for the
-        # student. Each of them changes the next two only while it has the lock.
+        # student. Each of them changes the next three only while it has the lock.
         self._lock = threading.Lock()
         self._state = describe("checking")
+        self._missing = describe("missing")  # with the end of the last download, if there was one
         self._wants_download = False
-        self._download_problem = None  # why the last download has ended too early
 
     # For the server
 
@@ -171,7 +172,10 @@ class Worker:
         with self._lock:
             if self._wants_download:
                 self._wants_download = False
-                self._state = describe("missing")
+                self._missing = describe(
+                    "missing", done=self._state["done"], total=self._state["total"]
+                )
+                self._state = self._missing
 
     def close(self) -> None:
         self._is_closed = True
@@ -225,7 +229,8 @@ class Worker:
     def _check(self) -> None:
         self._model.check()
         self._is_checked = True
-        self._download_problem = None
+        with self._lock:
+            self._missing = describe("missing")  # if there was a download, it is complete
         if self._state["state"] != "trouble":
             self._show("ready")
 
@@ -256,7 +261,7 @@ class Worker:
             job["facts"],
             job["fact"],
             job["asked"],
-            between=self._grade_answer,  # so a grade never waits for a whole question
+            between=self._between_requests,
         )
         if draft is None:
             mark_failed(self._data, job["fact_id"])
@@ -268,10 +273,15 @@ class Worker:
             self._failed_facts = frozenset()
         return True
 
+    def _between_requests(self) -> None:
+        """Do what cannot wait for a whole question. One of its requests has just worked."""
+        self._show("ready")
+        self._grade_answer()
+
     def _download(self) -> None:
         """Download the model until it ends or the student stops it. The next step checks it."""
         self._is_checked = False
-        self._download_problem = None
+        self._has_noticed_stop = False
         reason = REASONS["lost"]  # also if it ends without an error and without the model
         try:
             self._model.download(self._show_progress)
@@ -279,22 +289,27 @@ class Worker:
             if error.reason == "ollama_error":
                 reason = quote(error)
         with self._lock:
-            if self._wants_download:  # otherwise the student has stopped it
-                self._download_problem = f"The download has stopped. {reason}"
-            self._wants_download = False
+            # If the student goes on right after a stop, the next step starts the download again.
+            if self._wants_download and not self._has_noticed_stop:
+                self._wants_download = False
+                self._missing = describe(
+                    "missing",
+                    f"The download has stopped. {reason}",
+                    self._state["done"],
+                    self._state["total"],
+                )
 
     def _show_progress(self, done: int, total: int) -> bool:
         """Show how far the download is. Return False if the student has stopped it."""
         with self._lock:
             if self._wants_download:
                 self._state = describe("downloading", done=done, total=total or None)
+            else:
+                self._has_noticed_stop = True
             return self._wants_download
 
     def _show_problem(self, error: ModelError) -> float:
         """Show why the model does not work. Return the seconds until the next try."""
-        if error.reason == "missing":
-            self._show("missing", self._download_problem)
-            return LOOK_PAUSE
         if error.reason in STATES:
             self._show(error.reason)
             return LOOK_PAUSE
@@ -306,7 +321,7 @@ class Worker:
         with self._lock:
             # While the student waits for a download, only its progress matters.
             if not self._wants_download:
-                self._state = describe(state, text)
+                self._state = self._missing if state == "missing" else describe(state, text)
 
 
 def describe(
