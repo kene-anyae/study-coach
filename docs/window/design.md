@@ -100,12 +100,13 @@ The new tests stay directly in `tests`, because pytest needs different file name
 
 1. **Folder.** `%LOCALAPPDATA%\StudyCoach`. The environment variable `STUDY_COACH_DATA` replaces it, which the tests use.
 2. **Only one.** Create a named Windows event, `Local\StudyCoach ` plus the folder's path with `/` instead of `\`. If it exists already, another window is open: allow it to come to the front (`AllowSetForegroundWindow(-1)`), set the event and end. Windows removes the event when the program ends, even after a crash, so there is no lock file that can stay behind.
-3. **Data.** Open `study.sqlite`, see [A file that cannot be used](#a-file-that-cannot-be-used).
-4. **Server.** A subclass of `ThreadingHTTPServer` with `allow_reuse_address = False` and `request_queue_size = 64`, at `("127.0.0.1", 0)`. With Python's usual 5 waiting connections, a busy computer refused one of the page's scripts now and then, and the window stayed empty. Port 0 lets Windows choose a free one. The secret is `secrets.token_urlsafe(32)`, new at each start.
-5. **Worker.** It imports `coach.model` inside its thread. That takes 1.1 to 1.7 seconds, and the window does not wait for it.
-6. **Window.** Title `Study Coach`, icon `coach.ico`, 1100 x 800 but never larger than the screen minus 40 x 80, at least 380 x 480. The background is the color of the theme, so there is no white flash. Text can be selected, and Ctrl with the mouse wheel zooms. `private_mode=False` and `storage_path=<folder>\webview`, because the other mode builds its folder anew at each start.
-7. A small thread waits for the event of step 2. When it is set, it restores the window if it is minimized and brings it to the front.
-8. **End.** `webview.start()` returns when the window is closed. Then: stop the worker and free the model's memory with `worker.close()` (at most 1 second, errors are ignored), close the database (this waits for a save that is under way), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`. The worker comes first, because otherwise a question that is being written would be saved into a closed database.
+3. **Packages.** Look if the packages that the window imports are there, without importing them (2 milliseconds). If one is missing, for example because `pip` was interrupted, a message box says: `A package is missing. Follow "Set it up" in the README again.` Later, only the worker would notice it, and the window would wait for ever.
+4. **Data.** Open `study.sqlite`, see [A file that cannot be used](#a-file-that-cannot-be-used).
+5. **Server.** A subclass of `ThreadingHTTPServer` with `allow_reuse_address = False` and `request_queue_size = 64`, at `("127.0.0.1", 0)`. With Python's usual 5 waiting connections, a busy computer refused one of the page's scripts now and then, and the window stayed empty. Port 0 lets Windows choose a free one. The secret is `secrets.token_urlsafe(32)`, new at each start.
+6. **Worker.** It imports `coach.model` inside its thread. That takes 1.1 to 1.7 seconds, and the window does not wait for it.
+7. **Window.** Title `Study Coach`, icon `coach.ico`, 1100 x 800 but never larger than the screen minus 40 x 80, at least 380 x 480. The background is the color of the theme, so there is no white flash. Text can be selected, and Ctrl with the mouse wheel zooms. `private_mode=False` and `storage_path=<folder>\webview`, because the other mode builds its folder anew at each start.
+8. A small thread waits for the event of step 2. When it is set, it restores the window if it is minimized and brings it to the front.
+9. **End.** `webview.start()` returns when the window is closed. Then: stop the worker and free the model's memory with `worker.close()` (at most 1 second, errors are ignored), close the database (this waits for a save that is under way), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`. The worker comes first, because otherwise a question that is being written would be saved into a closed database.
 
 **Why such a hard end?** Python's usual end took up to several seconds here, because .NET and LangChain clean up first. A double click in that time would do nothing. This way it takes 0.08 seconds. Nothing can be lost, because the database is closed already. A request that is still running ends with the program, and Ollama stops working on it at once.
 
@@ -551,8 +552,9 @@ A draft is thrown away if one of these is not true. All texts first go through `
 | The question has 1 to 500 characters, every other text 1 to 300 | Both |
 | The right answer does not stand in the question as whole words. Case and punctuation do not matter | Both |
 | There are exactly 3 wrong answers, and all 4 options are different. Case, spaces and a full stop at the end do not matter, but other signs do: `m * a` and `m / a` are different | Choice |
-| If some options end with a single full stop and others do not, the full stop is removed from those that have one (`...` and an option that is only `.` stay) | Choice |
 | The second request finds exactly one right option, and it is ours | Choice |
+
+One thing is corrected and not thrown away: if some of the 4 options end with a single full stop and others do not, it is removed from those that do. Otherwise it could give the answer away, because the model sometimes writes one only after the right answer, or only after the wrong ones. `...` stays. This comes before the other checks.
 
 A typed question gets no second request. The student can change a grade, so a bad typed question does less harm.
 
@@ -683,7 +685,8 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | Card of a topic | At the bottom a link "Delete this topic" |
 | First start | The second point says "Read the part once, then answer one question at a time." |
 | Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
-| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. With two columns, "Add notes" does the same. With one column it stands below the topics |
+| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. The buttons of a result do the same below the missed questions. With two columns, "Add notes" does it too. With one column it stands below the topics |
+| Other languages | Every text from the notes, the model or the student has `dir="auto"`, and a name inside one of our sentences is in a `bdi`. So an Arabic text begins at the right, and its full stop is on the left |
 | Adding notes | "Close" stands next to "Add this topic", as in the two questions below. The buttons of every dialog are at its end and stay in view, also "Done" in the settings |
 | Sample notes | The button loads `notes/sample.md` and saves it like any other notes |
 | Gone | The note about the mockup, "Jump to a screen", the fonts from Google |
@@ -748,7 +751,7 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | After | The focus is on |
 |---|---|
 | A new question | The question itself for a choice, the field for a typed one |
-| An answer or a grade | "Next question", so Enter goes on |
+| An answer, also with a key while the focus is on the navigation, or a grade | "Next question", so Enter goes on |
 | The last question | The main button of the result |
 | Waiting for a question or a grade | The page itself |
 | A question or a grade that comes by itself while the focus is on the navigation, the header or a dialog | Stays there |
@@ -759,9 +762,9 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
 - **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.
 - **The second click of a double click does nothing**, for every button: `event.detail > 1`, or less than half a second and 20 pixels after the last click, because Edge counts two single clicks if the mouse moves 3 pixels. It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.
-- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The coach is writing your question. The first one can take a minute.`, `The question is ready.`, the result, such as `9 of 10. Mastered. It comes back in 3 days, with 4 questions.`, what is wrong with the model, and every short message. Each of them once, also if the page asks again many times. A question that did not have to be waited for needs no words here, because it gets the focus. The field of a typed answer has the question as its description. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
+- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The coach is writing your question. The first one can take a minute.`, `The question is ready.`, the result, such as `9 of 10. Mastered. It comes back in 3 days, with 4 questions.`, what is wrong with the model, and every short message. Each of them once, also if the page asks again many times. Two that come at almost the same time are read one after the other, such as "Saved. ..." and what is wrong with Ollama after "Stop". A click drops what was not read yet. A question that did not have to be waited for needs no words here, because it gets the focus. The field of a typed answer has the question as its description. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
 - **Reduced motion** (`prefers-reduced-motion`): the moving line stands still, and nothing scrolls smoothly.
-- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`. The right and the wrong option have a thicker border. In the row of results, a right answer is filled, a wrong one is a thin line, and the question on the screen has a frame.
+- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`. The moving line has the color `Highlight` too. The right and the wrong option have a thicker border. In the row of results, a right answer is filled, a wrong one is a thin line, and the question on the screen has a frame.
 
 ## Tests
 
