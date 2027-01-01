@@ -220,8 +220,9 @@ def test_5_clients_that_never_finish_do_not_stop_the_page(server):
 def test_6_high_contrast_has_no_picture_and_one_plain_color(server):
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge")
-        for setting in [{"contrast": "more"}, {"forced_colors": "active"}]:
-            page = browser.new_page(**setting)
+        page = browser.new_page()
+        for setting in [{"contrast": "more"}, {"contrast": "null", "forced_colors": "active"}]:
+            page.emulate_media(**setting)
             page.goto(server.url)
             expect(page.locator("h1")).to_have_text("What do you want to study?")
             expect(page.locator("#scene")).to_be_hidden()
