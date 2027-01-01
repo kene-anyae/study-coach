@@ -11,27 +11,22 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from coach.errors import ModelError
-from coach.model import (
-    GRADE_RULES,
-    MAX_TRIES,
-    OLLAMA_URL,
-    CoachModel,
-    Grade,
-    check_ollama,
-    read_grade,
-)
+from coach.model import MAX_TRIES, OLLAMA_URL, CoachModel, Grade, check_ollama
 from window.questions import (
     CHECK_RULES,
     CHOICE_RULES,
+    GRADE_RULES,
     TYPED_RULES,
     Check,
     ChoiceDraft,
     Draft,
+    GradeReply,
     TypedDraft,
     agrees_with_key,
     choose_notes,
     name_options,
     read_draft,
+    read_grade,
 )
 
 MODEL = "qwen3.5:4b"
@@ -135,10 +130,11 @@ class LocalModel:
         """Return the grade of a typed answer, or None if 3 tries were not enough."""
         data = {
             "notes": choose_notes(facts, fact),
+            "fact": fact,
             "question": question,
             "student_answer": answer,
         }
-        return self._model.ask(GRADE_RULES, data, Grade.model_json_schema(), read_grade)
+        return self._model.ask(GRADE_RULES, data, GradeReply.model_json_schema(), read_grade)
 
     def free_memory(self) -> None:
         """Let Ollama free about 4 GB now, and not in 5 minutes. Errors do not matter here."""

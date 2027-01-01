@@ -9,16 +9,19 @@ from pydantic import ValidationError
 from window.questions import (
     CHECK_RULES,
     CHOICE_RULES,
+    GRADE_RULES,
     TYPED_RULES,
     Check,
     ChoiceDraft,
     Draft,
+    GradeReply,
     TypedDraft,
     agrees_with_key,
     choose_notes,
     gives_away,
     name_options,
     read_draft,
+    read_grade,
     simplify_option,
 )
 
@@ -58,6 +61,7 @@ def read_prompt(title):
 def test_the_prompts_are_those_of_the_design():
     assert CHOICE_RULES == read_prompt("Writing a choice")
     assert CHECK_RULES == read_prompt("Checking a choice")
+    assert GRADE_RULES == read_prompt("Grading")
 
 
 def test_the_prompt_for_a_typed_question_has_only_two_differences():
@@ -278,3 +282,54 @@ def test_the_check_explains_before_it_decides():
     # The model writes the fields in the order of the schema.
     judged = Check.model_json_schema()["$defs"]["Judged"]
     assert list(judged["properties"]) == ["reason", "is_right"]
+
+
+# A grade
+
+
+GRADE = {
+    "answer_says": "five",
+    "missing_part": "none",
+    "verdict": "right",
+    "explanation": " Your notes say the same.\u0007 ",
+    "correct": True,
+}
+
+
+@pytest.mark.parametrize(
+    "verdict, correct",
+    [("right", True), ("wrong", False), ("only a part", False), ("no answer", False)],
+)
+def test_only_the_verdict_right_is_correct(verdict, correct):
+    # The explanation gives the reason for the verdict, so the verdict counts.
+    for last_field in (True, False):
+        grade = read_grade(json.dumps(GRADE | {"verdict": verdict, "correct": last_field}))
+        assert grade.correct is correct
+        assert grade.explanation == "Your notes say the same."
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"verdict": "maybe"},
+        {"verdict": None},
+        {"explanation": " "},
+        {"explanation": "a" * 1001},
+        {"correct": "yes"},
+        {"more": "x"},
+    ],
+)
+def test_a_grade_with_another_form_is_refused(changes):
+    with pytest.raises(ValueError):
+        read_grade(json.dumps(GRADE | changes))
+
+
+def test_a_grade_without_a_verdict_is_refused():
+    with pytest.raises(ValueError):
+        read_grade(json.dumps({"explanation": "Your notes say the same.", "correct": True}))
+
+
+def test_the_verdict_comes_before_its_explanation_and_something_short_after_it():
+    """The model writes the fields in this order. An explanation at the end went on and on."""
+    fields = list(GradeReply.model_json_schema()["properties"])
+    assert fields == ["answer_says", "missing_part", "verdict", "explanation", "correct"]
