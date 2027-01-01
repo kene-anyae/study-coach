@@ -368,6 +368,32 @@ def test_reply_that_the_ollama_package_cannot_read_is_not_tried_again(ask, answe
     assert len(fake.requests) == 1
 
 
+@pytest.mark.parametrize("ask", [ask_question, ask_grade])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(200, text='{"error": ""}\n'),
+        httpx.Response(200, text='{"done": true}\n'),
+        httpx.Response(200, text='{"message": "hello", "done": true}\n'),
+        httpx.Response(
+            200, text='{"message": {"role": "assistant", "content": 123}, "done": true}\n'
+        ),
+    ],
+    ids=[
+        "empty error",
+        "missing message",
+        "message not object",
+        "content not string",
+    ],
+)
+def test_malformed_chat_response_is_not_tried_again(ask, answer):
+    fake = FakeOllama(answer)
+    message = error_from(ask, fake)
+    assert "cannot be read" in message
+    assert "Run the same command" in message
+    assert len(fake.requests) == 1
+
+
 class BrokenReply(httpx.SyncByteStream):
     """A reply that breaks off after its first piece."""
 

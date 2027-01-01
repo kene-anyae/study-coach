@@ -150,6 +150,13 @@ class CoachModel:
             # The ollama package does not check the form of a reply. It fails with one of these if
             # the reply is not a JSON object, its "error" is not a text, or it is nested too deeply.
             raise ModelError(f"Ollama sent a reply that cannot be read. {TRY_AGAIN}") from error
+        except ValidationError as error:
+            # ValidationError subclasses ValueError, so without this _ask() would retry it as bad
+            # model output. Only Ollama's own ChatResponse belongs here; LangChain's AIMessageChunk
+            # can fail for an empty reply (such as content: null), which counts as bad output.
+            if error.title != "ChatResponse":
+                raise
+            raise ModelError(f"Ollama sent a reply that cannot be read. {TRY_AGAIN}") from error
 
 
 def read_question(reply: str) -> str:
