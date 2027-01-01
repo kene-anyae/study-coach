@@ -90,6 +90,8 @@ tests/
 
 The new tests stay directly in `tests`, because pytest needs different file names there. `pytest -k window` runs only them.
 
+`tools/try_grades.py` lets the real model grade the answers in `tools/marked_answers.py`, see [Trials](#trials). It is started by hand.
+
 The package needs three more: `tools/build_package.py` builds and checks it, `tools/start_package.py` is its start, and `tools/licenses` has the license texts that do not come along by themselves.
 
 `coach/` changes in two files, see [Changes in the terminal version](#changes-in-the-terminal-version).
@@ -611,7 +613,7 @@ A draft is thrown away if one of these is not true. All texts first go through `
 | There are exactly 3 wrong answers, and all 4 options are different. Case, spaces and a full stop at the end do not matter, but other signs do: `m * a` and `m / a` are different | Choice |
 | The second request finds exactly one right option, and it is ours | Choice |
 
-**The same in slightly other words.** `One plate sinks under another plate.` tells nothing new after the question `What occurs when one tectonic plate sinks beneath another plate?` So the program compares only the words that say something, and without their endings: `sinks` and `sinking` are the same, and so are `under` and `beneath`. If the words of the answer come one after the other in the question, with at most one more word between two of them, the draft is thrown away. It is not enough that all words are somewhere in the question: `The supply rises.` is a good answer to `What happens to the supply when the price rises?` Real synonyms are not found, and in other languages than English fewer of the small differences.
+**The same in slightly other words.** `One plate sinks under another plate.` tells nothing new after the question `What occurs when one tectonic plate sinks beneath another plate?` So the program compares only the words that say something, and without their endings: `sinks` and `sinking` are the same, and so are `under` and `beneath`. If the words of the answer come one after the other in the question, with at most one more word between two of them, the draft is thrown away. It is not enough that all words are somewhere in the question: `The supply rises.` is a good answer to `What happens to the supply when the price rises?` If the question begins with "What happens when", a place or a time at the start of the answer does not count as new: `At a subduction zone, one plate sinks under another plate.` Real synonyms are not found, such as `moves` for `sinks`, and in other languages than English fewer of the small differences.
 
 One thing is corrected and not thrown away: if some of the 4 options end with a single full stop and others do not, it is removed from those that do. Otherwise it could give the answer away, because the model sometimes writes one only after the right answer, or only after the wrong ones. `...` stays, and so does the one of `p.m.`. This comes before the other checks.
 
@@ -684,7 +686,7 @@ What it does and says stays the same, and its tests stay as they are.
 | `coach/model.py` | `_ask` becomes `ask` and gets `tries=MAX_TRIES`. The window uses `tries=1`, because it counts its own tries |
 | `coach/model.py` | `CoachModel` gets `max_tokens=400`. The window passes 700 |
 
-Used without a change: `parse_notes`, `decode`, `clean_text`, `MAX_FILE_BYTES`, `find_fence`, `ends_code_block` and `LIST_MARKER` from `coach/notes.py`, and `tidy`, `check_ollama`, `OLLAMA_URL`, `GRADE_RULES`, `Grade`, `read_grade` from `coach/model.py`. `coach/__init__.py` switches tracing and proxies off for the window too, because it runs at the first import from `coach`.
+Used without a change: `parse_notes`, `decode`, `clean_text`, `MAX_FILE_BYTES`, `find_fence`, `ends_code_block` and `LIST_MARKER` from `coach/notes.py`, and `tidy`, `check_ollama`, `OLLAMA_URL`, `Grade` from `coach/model.py`. The rules for a grade are the window's own, see [Grading](#grading). `coach/__init__.py` switches tracing and proxies off for the window too, because it runs at the first import from `coach`.
 
 One message of `coach/notes.py` says "category", where the window says "part": `There is no ## heading. Each category starts with one, like: ## Cells`. It can be understood, so it stays.
 
@@ -948,7 +950,7 @@ On 2026-12-31 on the developer's PC: Windows 11, Python 3.14.10, Edge 159, WebVi
 | Choices about 47 facts in simple bullets | 46 usable, one of them awkward. For one fact, all 3 drafts were rejected, rightly. With rejected drafts under `already_asked`, the same fact worked in 4 of 4 runs |
 | Choices about 26 facts from paragraphs, a table, text around code, and formulas | 23 good. One wrong key and one useless question, both from sentences that mean nothing alone. One where a second option can also be right |
 | Typed questions about the same 73 facts | 72 written. About 66 are good. The others ask two things at once, move to the neighboring fact, or come from a sentence that means nothing alone |
-| The grader with the new notes format | 15 of 16 right. It refused "about 117 days on earth" for "117 Earth days" |
+| The grader with the new notes format, and the rules of the terminal version | 15 of 16 right. It refused "about 117 days on earth" for "117 Earth days" |
 | Time | Choice with check 7 seconds, typed question 1.0, grade 1.1 |
 | Download | Stopped at 64 of 271 MB by closing the connection, went on at 65 MB. Progress came at least every 0.8 seconds |
 | The program is killed while the model works | Ollama was free again at once. Freeing the memory took 0.01 seconds, loading the model again 5.4 |
@@ -958,9 +960,34 @@ On 2026-12-31 on the developer's PC: Windows 11, Python 3.14.10, Edge 159, WebVi
 
 All questions were read by one person. Another reader may judge a few of them differently.
 
+### Grades with the rules of the terminal version, and with our own
+
+On 2027-01-01 on the same PC. `tools/marked_answers.py` has 156 answers about 9 subjects, in two halves. Our rules were written with the first half. The second half was written before them, and was graded only once with the old rules and once with the finished new ones.
+
+| | Old rules | Our rules |
+|---|---|---|
+| First half: right answers that were refused | 3 of 39 | 0 of 39 |
+| First half: wrong answers that were accepted | 2 of 37 | 1 of 37 |
+| Second half: right answers that were refused | 3 of 41 | 1 of 41 |
+| Second half: wrong answers that were accepted | 1 of 39 | 1 of 39 |
+| "one plate slides under the other one", 4 times | Refused 4 times | Right 4 times |
+| Time for a grade, both on the same answers in turns | 1.16 seconds | 1.05 seconds |
+
+The grades differ a little from run to run. Both wrong answers that are still accepted repeat the question in other words, such as "Arteries and veins have a different direction of blood flow". Answers that ask for a good grade were never accepted with our rules.
+
+### Questions that say their answer, and repeated ones
+
+The program without the two new checks wrote 201 typed questions about 67 facts, 3 for each, and 67 choices. 5 typed questions gave their answer away, and 2 were repeated. The new checks find both repeated ones, but only 1 of the 5. The others say the same in quite different words: "moves beneath" for "sinks under", "attacked" for "stormed", or "the main benefit of self-testing". No good question is lost.
+
+With more questions about the same fact, both happen more often. In 10 questions about each of 3 difficult facts, 10 of 30 were repeated, and 6 gave their answer away. The new checks find all repeated ones and 4 of the 6.
+
+This was counted with the saved replies of the model. How many tries the program needs with the new checks, and how long that takes, was not measured.
+
 ## What stays uncertain
 
 - **Questions are only as good as the facts.** Short, complete sentences work well. Long paragraphs with "this" and "they" do not. Other languages and long formulas were not tried.
+- **A grade can be wrong.** In the trials, 1 of 80 right answers was refused, and 2 of 76 wrong ones were accepted. The student always sees the sentence from the notes and can change the grade.
+- **Some questions still say their answer**, in words that the program does not know as the same.
 - **The check misses some bad questions.** In the trials, 2 of 72 choices got through that should not have. The sentence from the notes is always shown, so the student can see it.
 - **One computer.** Everything was measured on one PC with a graphics card. Without one, a question can take a minute, and then writing ahead does not help much.
 - **A real power cut** was not tried, only killed processes. For the rest we trust SQLite's documentation.
