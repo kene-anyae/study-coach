@@ -431,7 +431,7 @@ LIMIT 1
 
 **Why chance.** Without it, every round of a part with 8 facts had the same order, and a student could learn the order and not the facts. Chance only decides what is written next. A question that is written has its place in the database, so an open run goes on exactly where it was after a restart. With 8 facts, 1 round in 40,320 has the same order as the one before. With 2 facts, it is every second one.
 
-**What "new questions" means.** The next round uses the facts that were not asked yet. When all were used, the oldest come back. Then the model gets its earlier questions about this fact and writes another one. This is an honest limit: a fact like "RuBP has five carbon atoms" has only one question in it, so the new one is the same question in other words, with other wrong options or as a typed question. A part with 11 facts cannot have 20 really different questions.
+**What "new questions" means.** The next round uses the facts that were not asked yet. When all were used, the oldest come back. Then the model gets its last 5 questions about this fact and writes another one. If it is the same as any earlier one, also from a practice, it is thrown away. This is an honest limit: a fact like "RuBP has five carbon atoms" has only one question in it, so the new one is the same question in other words, with other wrong options or as a typed question. A part with 11 facts cannot have 20 really different questions.
 
 Reviews work in the same way. They have 4 questions even if the part has fewer facts, because the rule "3 of 4" needs 4.
 
@@ -455,6 +455,7 @@ Before each step it looks into the database. The first line that fits is done:
 | What happens | What the program does |
 |---|---|
 | A reply has the wrong form, or the check finds not exactly one right option | The draft is thrown away. The next try also gets its question under `already_asked`, because without that the model wrote the same one again. 3 tries |
+| The question was asked before | In the first 2 tries, the draft is thrown away. In the last one it is used, because a repeated question is better than none |
 | 3 tries were not enough | The fact gets `failed = 1` and is not used any more, until "Try again" or new notes. The next fact is taken. If all others are in the run already, one of them gets a second, different question |
 | 3 facts in a row fail, or none is left | The worker stops for this part. The page says so and has the button "Try again", which sets `failed` back to 0. Opening another part also starts the worker again |
 | A grade fails 3 times | The answer counts as not correct, with this text: `The coach could not grade this answer. Compare it with your notes, and change the grade if you were right.` The same rule as in the terminal version |
@@ -470,7 +471,7 @@ They go through `CoachModel.ask()`, with the same model and settings as the term
 The user message is always a JSON object with exactly the fields that the prompt names. Nothing from the notes or the student is ever put into the rules.
 
 - `notes` is not the text of the part. It is the list of its facts, each with `- ` in front, in the order of the notes. Up to 4,000 characters: the chosen fact, then its neighbors on both sides in turns, as long as they fit. So tables arrive in a form the model can read, and a long part needs no extra rules.
-- `already_asked` has the last 5 questions about this fact, and the drafts that were thrown away just now.
+- `already_asked` has the last 5 questions about this fact, and the drafts that were thrown away just now. The program itself compares a new question with all earlier ones.
 
 ### Writing a choice
 
@@ -605,8 +606,12 @@ A draft is thrown away if one of these is not true. All texts first go through `
 | The reply has exactly the fields above | Both |
 | The question has 1 to 500 characters, every other text 1 to 300 | Both |
 | The right answer does not stand in the question as whole words. Case and punctuation do not matter | Both |
+| The question does not say the same as the right answer in slightly other words, see below | Both |
+| The question was not asked before about this fact. Case and punctuation do not matter. Only the last try may repeat one | Both |
 | There are exactly 3 wrong answers, and all 4 options are different. Case, spaces and a full stop at the end do not matter, but other signs do: `m * a` and `m / a` are different | Choice |
 | The second request finds exactly one right option, and it is ours | Choice |
+
+**The same in slightly other words.** `One plate sinks under another plate.` tells nothing new after the question `What occurs when one tectonic plate sinks beneath another plate?` So the program compares only the words that say something, and without their endings: `sinks` and `sinking` are the same, and so are `under` and `beneath`. If the words of the answer come one after the other in the question, with at most one more word between two of them, the draft is thrown away. It is not enough that all words are somewhere in the question: `The supply rises.` is a good answer to `What happens to the supply when the price rises?` Real synonyms are not found, and in other languages than English fewer of the small differences.
 
 One thing is corrected and not thrown away: if some of the 4 options end with a single full stop and others do not, it is removed from those that do. Otherwise it could give the answer away, because the model sometimes writes one only after the right answer, or only after the wrong ones. `...` stays, and so does the one of `p.m.`. This comes before the other checks.
 
@@ -626,7 +631,7 @@ class LocalModel:
     def free_memory(self) -> None: ...
 ```
 
-`between` is called before every request except the first one of a question. That is where a waiting grade is done, and where the message for a problem goes away.
+`asked` has all earlier questions about the fact, the newest one last. `between` is called before every request except the first one of a question. That is where a waiting grade is done, and where the message for a problem goes away.
 
 ### What the student sees
 

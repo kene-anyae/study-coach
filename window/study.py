@@ -15,7 +15,6 @@ from window.topics import choose_next_part, days_until, list_parts, read_setting
 
 MAX_ANSWER_LENGTH = 2000
 AHEAD = 4  # so many questions wait for the next run
-MAX_ASKED = 5  # so many earlier questions about a fact are shown to the model
 
 # What is saved as the answer after "I don't know". An empty text is never accepted, so it cannot
 # mean anything else.
@@ -618,12 +617,11 @@ def read_facts(connection: Connection, part_id: int) -> dict[int, str]:
 
 
 def read_asked(connection: Connection, fact_id: int) -> list[str]:
-    """Return the last questions about a fact, the newest one last."""
+    """Return all questions about a fact, the newest one last."""
     rows = connection.execute(
-        "SELECT question FROM questions WHERE fact_id = ? ORDER BY id DESC LIMIT ?",
-        (fact_id, MAX_ASKED),
+        "SELECT question FROM questions WHERE fact_id = ? ORDER BY id", (fact_id,)
     )
-    return [row["question"] for row in rows][::-1]
+    return [row["question"] for row in rows]
 
 
 def save_question(

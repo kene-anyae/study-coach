@@ -892,7 +892,7 @@ def test_options_are_saved_as_in_the_design(data):
     assert json.loads(options) == OPTIONS
 
 
-def test_the_oldest_facts_come_back_with_their_last_5_questions(data):
+def test_the_oldest_facts_come_back_with_all_their_questions(data):
     [part_id] = add_notes(data, Cells=2)
     open_part(data, MODEL, part_id)
     for number in range(1, 8):
@@ -900,7 +900,18 @@ def test_the_oldest_facts_come_back_with_their_last_5_questions(data):
             save_question(data, fact_id, "typed", f"Question {number} about {fact_id}?", "five")
     job = find_question_to_write(data)
     assert (job["fact_id"], job["kind"]) == (1, "choice")
-    assert job["asked"] == [f"Question {number} about 1?" for number in (3, 4, 5, 6, 7)]
+    assert job["asked"] == [f"Question {number} about 1?" for number in range(1, 8)]
+
+
+def test_the_questions_of_a_practice_and_those_written_ahead_are_earlier_questions(data):
+    [part_id] = add_notes(data, Cells=1)
+    finish_run(data, part_id, "practice", right=4)
+    write_all(data)
+    rows = read(data, "SELECT type, count(*) FROM questions LEFT JOIN rounds "
+                      "ON rounds.id = round_id GROUP BY type ORDER BY type")
+    assert rows == [(None, 1), ("practice", 4), ("round", 1)]
+    change_settings(data, kind="typed")
+    assert len(find_question_to_write(data)["asked"]) == 6
 
 
 def test_a_failed_fact_is_not_used_until_try_again(data):

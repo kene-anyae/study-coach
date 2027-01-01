@@ -139,6 +139,10 @@ def test_every_field_of_a_request_is_in_its_rules():
 
 BROKEN = {
     "answer in the question": CHOICE | {"question": "What has five carbon atoms?"},
+    "answer in the question in other words": CHOICE | {
+        "question": "What occurs when one tectonic plate sinks beneath another plate?",
+        "right_answer": "One plate sinks under another plate.",
+    },
     "two wrong answers": CHOICE | {"wrong_answers": CHOICE["wrong_answers"][:2]},
     "equal options": CHOICE | {"right_answer": "Six."},
     "empty answer": CHOICE | {"right_answer": " "},
@@ -188,6 +192,37 @@ def test_3_tries_are_enough_for_a_typed_question():
     fake = AnsweringOllama(reply({"question": "Is five right?", "right_answer": "five"}))
     assert write(fake, "typed") is None
     assert len(fake.requests) == 3
+
+
+REPEATED = "how many carbon atoms does RuBP have"
+ANOTHER = "What is the number of carbon atoms in RuBP?"
+
+
+def test_a_repeated_choice_is_written_again_without_a_check():
+    fake = AnsweringOllama(
+        reply(CHOICE | {"question": REPEATED}), reply(CHOICE | {"question": ANOTHER}), ["five"]
+    )
+    assert write(fake, asked=[QUESTION, "What is RuBP?"]).question == ANOTHER
+    assert len(fake.requests) == 3
+    assert asked_before(fake, 1) == [QUESTION, "What is RuBP?", REPEATED]
+
+
+def test_a_repeated_question_is_better_than_none():
+    fake = AnsweringOllama(reply(TYPED))
+    assert write(fake, "typed", asked=[QUESTION]).question == QUESTION
+    assert len(fake.requests) == 3
+
+    fake = AnsweringOllama(reply(CHOICE), reply(CHOICE), reply(CHOICE), ["five"])
+    assert write(fake, asked=[QUESTION]).question == QUESTION
+    assert len(fake.requests) == 4
+
+
+def test_a_question_is_compared_with_all_earlier_ones_but_the_model_sees_only_the_last_5():
+    asked = [QUESTION, *(f"Question number {number}?" for number in range(6))]
+    fake = AnsweringOllama(reply(TYPED), reply(TYPED | {"question": ANOTHER}))
+    assert write(fake, "typed", asked=asked).question == ANOTHER
+    assert asked_before(fake, 0) == asked[-5:]
+    assert asked_before(fake, 1) == [*asked[-5:], QUESTION]
 
 
 def test_the_list_of_earlier_questions_is_not_changed():

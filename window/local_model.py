@@ -24,6 +24,7 @@ from window.questions import (
     TypedDraft,
     agrees_with_key,
     choose_notes,
+    is_repeated,
     name_options,
     read_draft,
     read_grade,
@@ -31,6 +32,7 @@ from window.questions import (
 
 MODEL = "qwen3.5:4b"
 MAX_TOKENS = 700  # for one reply. A choice does not fit into the 400 of the terminal version
+MAX_ASKED = 5  # so many earlier questions about a fact are shown to the model
 
 DOWNLOAD_TIMEOUT = 60  # seconds of silence
 FREE_TIMEOUT = 0.4  # seconds to connect, and again for the reply
@@ -101,6 +103,10 @@ class LocalModel:
     ) -> Draft | None:
         """Return a new question about the fact, or None if 3 tries were not enough.
 
+        `asked` has all earlier questions about it, the newest one last. The model sees only the
+        last 5 of them, but must not repeat any. Only the last try may do that, because a repeated
+        question is better than none.
+
         `between` is called before every request except the first one, so a grade waits only for
         the one that is running.
         """
@@ -108,10 +114,11 @@ class LocalModel:
             (CHOICE_RULES, ChoiceDraft) if kind == "choice" else (TYPED_RULES, TypedDraft)
         )
         notes = choose_notes(facts, fact)
+        shown = asked[-MAX_ASKED:]
         for number in range(MAX_TRIES):
             if number > 0:
                 between()
-            data = {"category": part, "notes": notes, "fact": fact, "already_asked": asked}
+            data = {"category": part, "notes": notes, "fact": fact, "already_asked": shown}
             reply = self._ask_once(rules, data, form)
             if reply is None:
                 continue
@@ -120,10 +127,11 @@ class LocalModel:
             except ValueError:
                 pass  # one of our own rules is broken
             else:
-                if kind == "typed" or self._passes_check(draft, notes, between):
+                is_allowed = number == MAX_TRIES - 1 or not is_repeated(draft.question, asked)
+                if is_allowed and (kind == "typed" or self._passes_check(draft, notes, between)):
                     return draft
             # Otherwise the model writes the same question again.
-            asked = [*asked, reply.question]
+            shown = [*shown, reply.question]
         return None
 
     def grade(self, facts: list[str], fact: str, question: str, answer: str) -> Grade | None:
