@@ -620,34 +620,6 @@ def test_a_round_that_was_not_enough(data):
     assert read(data, "SELECT last_right, last_total FROM parts") == [(8, 10)]
 
 
-def test_two_rounds_ask_about_every_fact_once_in_another_order(data):
-    """By chance, 8 facts have the same order in 1 of 40,320 rounds."""
-    [part_id] = add_notes(data, Cells=8)
-    rounds = []
-    for _ in range(2):
-        finish_run(data, part_id, "round", right=0)
-        rounds.append(facts_in_run(data))
-    all_facts = [f"Cells fact number {n}" for n in range(1, 9)]
-    assert rounds[0] == all_facts  # new facts, in the order of the notes
-    assert sorted(rounds[1]) == all_facts
-    assert rounds[1] != all_facts
-
-
-def test_the_facts_that_were_not_asked_for_the_longest_time_come_first(data):
-    [part_id] = add_notes(data, Cells=12)
-    change_settings(data, size=5)
-    rounds = []
-    for _ in range(4):
-        finish_run(data, part_id, "round", right=0)
-        rounds.append([int(fact.split()[-1]) for fact in facts_in_run(data)])
-    assert rounds[:2] == [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]
-    assert rounds[2][:2] == [11, 12]
-    from_the_first = set(rounds[2][2:])
-    assert len(from_the_first) == 3 and from_the_first < {1, 2, 3, 4, 5}
-    assert set(rounds[3][:2]) == {1, 2, 3, 4, 5} - from_the_first
-    assert len(set(rounds[3])) == 5 and set(rounds[3][2:]) < {6, 7, 8, 9, 10}
-
-
 def test_reviews_from_the_first_to_the_last(data):
     """The table "Reviews, worked out", with real runs."""
     [part_id] = add_notes(data, Cells=11)
@@ -890,6 +862,34 @@ def test_options_are_saved_as_in_the_design(data):
     write_about_rubp(data, "choice")
     [[options]] = read(data, "SELECT options FROM questions")
     assert json.loads(options) == OPTIONS
+
+
+def test_two_rounds_ask_about_every_fact_once_in_another_order(data):
+    """By chance, 8 facts have the same order in 1 of 40,320 rounds."""
+    [part_id] = add_notes(data, Cells=8)
+    rounds = []
+    for _ in range(2):
+        finish_run(data, part_id, "round", right=0)
+        rounds.append(facts_in_run(data))
+    all_facts = [f"Cells fact number {n}" for n in range(1, 9)]
+    assert rounds[0] == all_facts  # new facts, in the order of the notes
+    assert sorted(rounds[1]) == all_facts
+    assert rounds[1] != all_facts
+
+
+def test_the_facts_that_were_not_asked_for_the_longest_time_come_first(data):
+    [part_id] = add_notes(data, Cells=12)
+    change_settings(data, size=5)
+    rounds = []
+    for _ in range(4):
+        finish_run(data, part_id, "round", right=0)
+        rounds.append([int(fact.split()[-1]) for fact in facts_in_run(data)])
+    assert rounds[:2] == [[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]
+    assert rounds[2][:2] == [11, 12]
+    from_the_first = set(rounds[2][2:])
+    assert len(from_the_first) == 3 and from_the_first < {1, 2, 3, 4, 5}
+    assert set(rounds[3][:2]) == {1, 2, 3, 4, 5} - from_the_first
+    assert len(set(rounds[3])) == 5 and set(rounds[3][2:]) < {6, 7, 8, 9, 10}
 
 
 def test_the_oldest_facts_come_back_with_all_their_questions(data):
