@@ -235,6 +235,10 @@ def says_nothing_new(question: str, answer: str) -> bool:
     occurs when one tectonic plate sinks beneath another plate?" But "The supply rises" is a good
     answer to "What happens to the supply when the price rises?"
     """
+    # An answer often begins with a place or a time: "At a subduction zone, one plate sinks ..."
+    # This question does not ask for it.
+    if re.match(r"what (happens|happened|occurs|occurred) when ", question.casefold()):
+        answer = re.sub(r"^(at|in|on|during) [^,]*,", "", answer.casefold())
     words_of_question = " ".join(find_main_words(question))
     words_of_answer = dict.fromkeys(find_main_words(answer))  # without repeating a word
     if not words_of_answer:

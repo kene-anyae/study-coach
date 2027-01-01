@@ -244,6 +244,10 @@ ONE_PLATE = "One plate sinks under another plate."
     [
         ("What occurs when one tectonic plate sinks beneath another plate?", ONE_PLATE),
         ("What occurs when one tectonic plate sinks beneath another?", ONE_PLATE),
+        (
+            "What occurs when one tectonic plate sinks beneath another plate?",
+            "At a subduction zone, one plate sinks under another plate.",
+        ),
         ("What is it called when a plate is sinking below the other one?", ONE_PLATE),
         ("What do arteries do when they carry blood from the heart?", "An artery carries blood."),
         ("What happens when warm, wet air rises?", "Warm air is rising."),
@@ -266,6 +270,11 @@ def test_the_question_must_not_say_the_same_as_the_answer(question, answer):
     [
         ("What is subduction?", ONE_PLATE),
         ("What happens to a plate in such a zone?", "It sinks under another plate."),
+        (
+            "Where does a plate sink under another one?",
+            "At a subduction zone, one plate sinks under another plate.",
+        ),
+        ("What happens when water freezes in a rock?", "In a rock, water freezes and expands."),
         ("How does water change the melting point of a rock?", "It lowers the melting point."),
         ("How many atoms does RuBP have?", "RuBP has five atoms."),
         ("How many chambers does the left side have?", "One chamber."),  # here it is a number
