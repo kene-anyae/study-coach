@@ -638,11 +638,11 @@ def save_question(
 
         round_id, position = None, None
         run = find_open_run(connection, fact["part_id"])
-        empty_places = [] if run is None else find_empty_places(connection, run)
-        for empty_position, its_kind in empty_places:
-            if its_kind == kind:
-                round_id, position = run["id"], empty_position
-                break
+        if run is not None and can_join(connection, run, fact_id):
+            for empty_position, its_kind in find_empty_places(connection, run):
+                if its_kind == kind:
+                    round_id, position = run["id"], empty_position
+                    break
         connection.execute(
             """
             INSERT INTO questions (fact_id, round_id, position, kind, question, answer, options)
@@ -658,6 +658,18 @@ def save_question(
                 None if options is None else json.dumps(options, ensure_ascii=False),
             ),
         )
+
+
+def can_join(connection: Connection, run: Row, fact_id: int) -> bool:
+    """Say whether the run may ask about this fact.
+
+    It asks about each fact only once, until it has asked about all of them.
+    """
+    rows = connection.execute("SELECT fact_id FROM questions WHERE round_id = ?", (run["id"],))
+    asked = {row["fact_id"] for row in rows}
+    # A fact that the run has not asked about comes first here, if there is one.
+    next_fact = find_next_fact(connection, run["part_id"], run["id"])
+    return fact_id not in asked or next_fact is None or next_fact in asked
 
 
 def save_grade(data: Data, question_id: int, correct: bool, feedback: str) -> None:

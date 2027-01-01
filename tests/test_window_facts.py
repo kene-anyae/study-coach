@@ -51,6 +51,45 @@ def test_the_sample_notes_have_11_facts_in_each_part():
 # Items
 
 
+def test_a_year_at_the_start_of_a_line_is_not_the_number_of_a_list():
+    text = "The war began in the summer of\n1914. Most of Europe was at war within a week."
+    assert find_facts(text) == [
+        "The war began in the summer of 1914.",
+        "Most of Europe was at war within a week.",
+    ]
+    timeline = "1914. The war begins in Europe.\n1918. The war ends in November."
+    assert find_facts(timeline) == timeline.split("\n")
+    assert find_facts("- 1914. The war begins.") == ["1914. The war begins."]
+
+
+def test_a_quote_and_a_callout_lose_their_signs():
+    text = """\
+> [!note]- Cells
+> - The nucleus holds the DNA.
+> - Ribosomes build proteins.
+>
+> > Plants have cell walls. Animals do not have them.
+
+A cell with a > b is fine.
+
+> ```python
+> x = 1
+> ```
+```
+> this is the output
+```
+"""
+    assert read_blocks(text) == [
+        block("text", "Cells"),
+        block("item", "The nucleus holds the DNA."),
+        block("item", "Ribosomes build proteins."),
+        block("text", "Plants have cell walls. Animals do not have them."),
+        block("text", "A cell with a > b is fine."),
+        block("code", "x = 1"),
+        block("code", "> this is the output"),
+    ]
+
+
 @pytest.mark.parametrize(
     "marker", ["- ", "* ", "+ ", "1. ", "12) ", "- [ ] ", "* [x] ", "      - ", "\t\t1. ", "-\t"]
 )

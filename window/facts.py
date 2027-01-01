@@ -9,21 +9,27 @@ from coach.notes import LIST_MARKER, Fence, count_indentation, ends_code_block, 
 MIN_WORDS = 3
 MAX_FACT_LENGTH = 500
 
-ITEM_LINE = re.compile(r"[ \t]*" + LIST_MARKER + r"(.*)")
+# "1914. The war begins" starts with a year, and not with the number of a list.
+ITEM_LINE = re.compile(r"[ \t]*(?!\d{4}[.)])" + LIST_MARKER + r"(.*)")
 HEADING_LINE = re.compile(r" {0,3}#+[ \t]+(.*)")
 
 # A "|" between two cells. "\|" is an ordinary character inside a cell.
 CELL_BORDER = re.compile(r"(?<!\\)\|")
 DASHES = re.compile(r":?-+:?")  # one cell of the line below the header row
 
+# The signs of a quote, such as "> ", and the kind of an Obsidian callout, such as "[!note]".
+QUOTE_SIGNS = re.compile(r"^ {0,3}>[> \t]*(\[!\w+\][+-]?[ \t]*)?")
+
 # A ".", "!" or "?", then a space, then a capital letter or a digit. "e.g." and initials like
-# "J. Smith" do not end a sentence.
-SENTENCE_END = re.compile(r"(?<=[.!?])(?<![.\s]\w\.)\s+(?=[\"'(\[]?[A-Z0-9])")
+# "J. Smith" do not end a sentence, and neither does a year that starts one: "1914. The war begins."
+SENTENCE_END = re.compile(
+    r"(?<=[.!?])(?<![.\s]\w\.)(?<!^ \d{4}\.)(?<![.!?] \d{4}\.)\s+(?=[\"'(\[]?[A-Z0-9])"
+)
 
 
 def read_blocks(text: str) -> list[dict]:
     """Cut the text into blocks such as {"kind": "item", "text": "..."}, in their order."""
-    lines = text.split("\n")
+    lines = remove_quote_signs(text.split("\n"))
     blocks = []
     start = 0
     while start < len(lines):
@@ -33,6 +39,25 @@ def read_blocks(text: str) -> list[dict]:
             blocks.append({"kind": kind, "text": read_text(lines[start:end], kind)})
         start = end
     return [block for block in blocks if block["text"].strip()]
+
+
+def remove_quote_signs(lines: list[str]) -> list[str]:
+    """Turn "> - a fact" into "- a fact". In a code block, ">" belongs to the code."""
+    result = []
+    fence = None
+    is_quoted = False  # the code block itself stands in a quote
+    for line in lines:
+        without_signs = QUOTE_SIGNS.sub("", line)
+        if fence is None:
+            is_quoted = without_signs != line
+            line = without_signs
+            fence = read_fence(line)
+        else:
+            line = without_signs if is_quoted else line
+            if ends_code_block(line, fence):
+                fence = None
+        result.append(line)
+    return result
 
 
 def find_kind(lines: list[str], number: int) -> str | None:

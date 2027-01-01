@@ -248,15 +248,12 @@ A file is read by the program and not by the page, because `decode()` in `coach/
 | A table with a header row and a line of dashes | `table` | 1 for each row below, written as `Planet: Mars; Moons: 2` |
 | A code block | `code` | None |
 | `###` and deeper | `heading` | None |
+| A quote, `> ...`, or a callout, `> [!note] ...` | What stands in it | Like the text without the signs |
 | A line of `---`, or an empty line | | None |
 
 Not counted: fewer than 3 words, more than 500 characters, text that ends with `?` or `:`, and the second of two equal facts.
 
-`e.g.` and initials like `J. Smith` do not end a sentence. This is the line that does it:
-
-```python
-SENTENCE_END = re.compile(r"(?<=[.!?])(?<![.\s]\w\.)\s+(?=[\"'(\[]?[A-Z0-9])")
-```
+`e.g.` and initials like `J. Smith` do not end a sentence. A year does not start a list, and it does not end a sentence that it starts: `1914. The war begins in Europe.` is one fact. The patterns are `ITEM_LINE` and `SENTENCE_END` in `window/facts.py`.
 
 **Worked example.** These notes have 5 facts:
 

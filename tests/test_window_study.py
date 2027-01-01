@@ -779,8 +779,9 @@ def test_a_grade_is_also_found_if_another_part_was_opened_meanwhile(data):
 
 def test_a_grade_is_only_saved_if_there_is_none(data):
     write_about_rubp(data, "typed")
+    before = dump(data)
     save_grade(data, 1, True, "There is no answer yet.")
-    assert question_of(get_study(data, MODEL))["state"] == "open"
+    assert dump(data) == before
 
     answer_question(data, MODEL, 1, text="five")
     save_grade(data, 1, False, "The first grade.")
