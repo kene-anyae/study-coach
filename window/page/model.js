@@ -17,7 +17,7 @@ function button(action, text) {
 }
 
 function buttonsFor(model) {
-  if (model.state === "downloading") return button("stop-download", "Stop");
+  if (model.state === "downloading") return button("stop-download", "Stop the download");
   if (model.state === "trouble") return button("check-model", "Try again");
   if (model.state === "missing") {
     // The program knows a number here if a download was stopped or broke off.

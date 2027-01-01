@@ -683,6 +683,9 @@ textarea:focus {
   padding-top: 14px;
   border-top: 1px solid var(--rule);
 }
+.missed p { /* room for the two ends of <mark>, which the browser forgets in a very long word */
+  padding-inline-end: 12px;
+}
 
 /* ---------- Progress ---------- */
 
@@ -955,8 +958,11 @@ legend {
 }
 @media (forced-colors: active) {
   dialog, .card, .button, .icon-button, .topic, .choice, .found, .bar, ::file-selector-button,
-  #toast {
+  #toast, .option, .verdict, .model-notice, .marks i, pre {
     border: 1px solid;
+  }
+  .option.right, .option.wrong {
+    border-width: 3px;
   }
   .button:disabled, .button[aria-disabled=true] {
     border-color: GrayText;
@@ -967,5 +973,17 @@ legend {
   }
   .bar::after {
     background: CanvasText;
+  }
+  .marks .right {
+    background: Highlight;
+  }
+  .marks .wrong { /* a thin line, because there is only one color for "filled" */
+    align-self: center;
+    height: 4px;
+    background: CanvasText;
+  }
+  .marks .now {
+    outline: 2px solid;
+    outline-offset: 1px;
   }
 }

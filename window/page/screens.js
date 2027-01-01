@@ -119,8 +119,7 @@ export function showScreen(screen) {
     if (tab.dataset.screen === screen) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
-  if (!hasContent()) showInMain(""); // until the reply is there
-  draw();
+  draw(); // without a reply to show, the old screen stays until it comes. So nothing flickers
   main.scrollTop = 0;
   main.scrollIntoView(); // in a very low window, the whole page scrolls and not only `main`
 }
