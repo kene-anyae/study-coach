@@ -231,6 +231,21 @@ def assert_all_end_within_2_seconds(program):
     wait_until(lambda: not program.processes(), 2)
 
 
+def assert_helpers_end(program):
+    """The helpers of WebView2 notice by themselves that our program has ended.
+
+    How fast is not up to us. Usually it takes half a second. But if they are still starting, they
+    finish that first, and on new machines on GitHub it took 4 to 23 seconds.
+    """
+    wait_until(lambda: not program.processes(), 60)
+
+
+def close_window(program, window):
+    user32.PostMessageW(window, WM_CLOSE, 0, 0)
+    program.process.wait(2)
+    assert_helpers_end(program)
+
+
 def read_message(box):
     return text_of(user32.GetDlgItem(box, 0xFFFF))  # the number of the text in every message box
 
@@ -305,8 +320,7 @@ def test_the_real_window(tmp_path):
             wait_until(lambda: shows_picture(window), 5)
 
         assert len(first.processes()) > 2  # Python, and WebView2 with its helpers
-        user32.PostMessageW(window, WM_CLOSE, 0, 0)
-        assert_all_end_within_2_seconds(first)
+        close_window(first, window)
     assert not (data / "errors.log").exists()
 
 
@@ -318,9 +332,7 @@ def test_nothing_is_left_if_the_program_is_killed(tmp_path):
         process = wintypes.DWORD()
         user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(process))
         os.kill(process.value, 9)
-        # The helpers of WebView2 notice this by themselves, and how fast is not up to us. Usually it
-        # takes 0.3 seconds, but on GitHub it took 2.7 once in 200 times.
-        wait_until(lambda: not program.processes(), 20)
+        assert_helpers_end(program)
 
 
 @needs_desktop

@@ -99,7 +99,7 @@ The new tests stay directly in `tests`, because pytest needs different file name
 
 **Why such a hard end?** Python's usual end took up to several seconds here, because .NET and LangChain clean up first. A double click in that time would do nothing. This way it takes 0.08 seconds. Nothing can be lost, because the database is closed already. A request that is still running ends with the program, and Ollama stops working on it at once.
 
-**Is everything ended?** The server and the worker are threads, so they end with the program. WebView2's helper processes end too, also if the program is killed in Task Manager. We do not start Ollama, so we do not stop it.
+**Is everything ended?** The server and the worker are threads, so they end with the program. WebView2's helper processes end by themselves too, usually within half a second, also if the program is killed in Task Manager. If the window is closed while they are still starting, they finish that first, which can take some seconds. The next start does not have to wait for them. We do not start Ollama, so we do not stop it.
 
 **Errors before the window is there** would be invisible. So `main()` catches every exception, writes it to `errors.log` and shows a message box: `Study Coach could not start. Restart the computer and try again.` and the name of the error.
 
