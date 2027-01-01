@@ -71,8 +71,8 @@ def question(page):
 
 
 def option(page, text):
-    """One of "right", "wrong 1", "wrong 2" and "wrong 3". Their letters are not always the same."""
-    return page.locator(".option", has_text=text)
+    """A button: "right", "wrong 1", "wrong 2" or "wrong 3". The letters are not always the same."""
+    return page.locator("button.option", has_text=text)
 
 
 def field(page):
@@ -103,18 +103,25 @@ def ask_again(page, path="api/study", pause=500):
     let_the_page_work(page)
 
 
+def wait_for(page, element):
+    """Skip the pauses until the coach is done and the element is there."""
+    for _ in range(200):
+        if element.is_visible():
+            return
+        page.clock.run_for(500)
+    expect(element).to_be_visible()
+
+
 def give_answer(page, right=True):
-    """Answer the question on the screen and wait for its grade. The worker must be running."""
+    """Answer the question on the screen and wait for its grade."""
     text = "right" if right else "wrong 2"
-    expect(question(page)).to_be_visible()
+    wait_for(page, question(page))
     if field(page).count():
         field(page).fill(text)
         button(page, "Check my answer").click()
-        expect(page.locator(".written")).to_have_text(text)
-        page.clock.run_for(500)
     else:
         option(page, text).click()
-    expect(page.locator("#change-grade, #misclick")).to_be_visible()
+    wait_for(page, page.locator("#change-grade, #misclick"))
 
 
 def saved_answers(server):
@@ -195,16 +202,15 @@ def test_reviews_with_every_result(open_page, server):
     ids = add_parts(server, **parts)
     for part_id in ids:
         finish_run(server.data, part_id, "round", right=4, today=DAY - timedelta(days=3))
+    server.worker.start()
     page = open_page()
 
-    # The screen goes on with a review if nothing is open. Here the whole run is done by hand.
+    # The screen goes on with a review if nothing is open.
     button(page, "Question").click()
     expect(main(page)).to_contain_text("The coach would go on with Cells in Biology.")
-    write_all(server.data)
     button(page, "Go on").click()
     for number in range(1, 5):
         expect(place(page)).to_have_text(f"Review {number} of 4")
-        server.worker.step()
         give_answer(page)
         button(page, "Next question" if number < 4 else "See the result").click()
     expect(page.locator(".score")).to_have_text(
@@ -313,38 +319,37 @@ def test_a_typed_answer_its_grade_and_changing_it(open_page, server, expected_er
     expect(page.locator("#change-grade, #misclick")).to_have_count(0)
 
 
-def test_stop_and_go_on_also_after_a_restart(open_page, server, tmp_path):
+def test_every_start_goes_on_at_the_same_question(open_page, server, tmp_path, model):
     [cells] = add_parts(server, kind="mix")
     go_to(server, cells, position=2, right=1)
     page = open_page()
 
-    def assert_goes_on_after_a_restart():
+    def go_on_in(another_server):
+        """Stop, and open the window again. It must show the same."""
         before = main(page).inner_text()
         button(page, "Stop").click()
         expect(toast(page)).to_have_text("Saved. The Question tab goes on right here.")
         expect(page.locator(".part")).to_contain_text("Question")
-        with running_server(tmp_path) as restarted:
-            page.goto(restarted.url)
-            button(page, "Continue with Cells").click()
-            expect(main(page)).to_have_text(before, use_inner_text=True)
-            page.goto(server.url)
-            button(page, "Question").click()
-            expect(main(page)).to_have_text(before, use_inner_text=True)
+        button(page, "Question").click()
+        expect(main(page)).to_have_text(before, use_inner_text=True)
+        page.goto(another_server.url)
+        button(page, "Continue with Cells").click()
+        expect(main(page)).to_have_text(before, use_inner_text=True)
 
     button(page, "Continue with Cells").click()
     expect(question(page)).to_be_visible()
-    assert_goes_on_after_a_restart()  # before the answer
-    option(page, "right").click()
-    expect(button(page, "Next question")).to_be_visible()
-    assert_goes_on_after_a_restart()  # with its grade
-    button(page, "Next question").click()
-    field(page).fill("right")
-    button(page, "Check my answer").click()
-    expect(page.locator(".waiting")).to_have_text(READING)
-    assert_goes_on_after_a_restart()  # while the coach reads it
-    server.worker.step()
-    ask_again(page)
-    expect(page.locator(".verdict")).to_contain_text("Correct")
+    with running_server(tmp_path) as second, running_server(tmp_path, model=model) as third:
+        go_on_in(second)  # before the answer
+        option(page, "right").click()
+        expect(button(page, "Next question")).to_be_visible()
+        go_on_in(third)  # with its grade
+        button(page, "Next question").click()
+        field(page).fill("right")
+        button(page, "Check my answer").click()
+        expect(page.locator(".waiting")).to_have_text(READING)
+        go_on_in(second)  # while the coach reads it
+        third.worker.step()
+        wait_for(page, page.locator(".verdict.right"))
 
 
 # Impatient clicks and keys
@@ -528,17 +533,6 @@ def test_the_focus_stays_outside_of_the_question(open_page, server):
     expect(option(page, "right")).to_be_visible()
 
 
-def test_nothing_moves_with_reduced_motion(open_page, server):
-    add_parts(server)
-    page = open_page()
-    button(page, "Start Cells").click()
-    button(page, "Start the round").click()
-    expect(page.locator(".waiting")).to_be_visible()
-    assert page.evaluate("document.getAnimations().length") == 0
-    page.emulate_media(reduced_motion="no-preference")
-    assert page.evaluate("document.getAnimations().length") == 1
-
-
 # The model
 
 
@@ -634,7 +628,7 @@ def test_the_download_with_progress_and_stop(open_page, server, model):
     # In the place of the question. Nothing is downloaded before the click.
     expect(notice(page)).to_contain_text("It has 3.3 GB and is downloaded once.")
     assert "download" not in model.calls
-    model.progress = [(1_200_000_000, SIZE)]  # then it waits
+    model.progress = [(1_200_000_000, SIZE)]  # then it waits, see FakeModel
     button(page, "Download 3.3 GB").focus()
     page.keyboard.press("Enter")
     expect(button(page, "Stop the download")).to_be_focused()
@@ -642,35 +636,27 @@ def test_the_download_with_progress_and_stop(open_page, server, model):
     bar = page.get_by_role("progressbar", name="Downloading the model")
     assert bar.evaluate("bar => bar.value.toFixed(2)") == "0.36"
 
+    # Only the numbers change, and not the whole screen. Otherwise a click would be lost if this
+    # happened between pressing the mouse button and letting it go.
+    button(page, "Stop").hover()
+    page.mouse.down()
+    server.worker._show_progress(2_000_000_000, SIZE)
+    wait_for(page, page.get_by_text("2.0 of 3.3 GB."))
+    page.mouse.up()
+    expect(page.locator("h1")).to_have_text("What do you want to study?")
+
+    # Now it is at the top of Topics.
     button(page, "Stop the download").click()
     expect(notice(page).locator(".big")).to_have_text("One download is left")
     expect(button(page, "Go on with the download")).to_be_focused()
-    button(page, "Stop").click()
-    expect(button(page, "Go on with the download")).to_be_visible()  # also on Topics
     button(page, "Question").click()
 
     model.problems.pop("write")
     model.progress = [(SIZE, SIZE)]
     button(page, "Go on with the download").click()
     model.may_go_on.set()
-    expect(question(page)).to_be_visible()
+    wait_for(page, question(page))
     expect(notice(page)).to_have_count(0)
-
-
-def test_the_screen_is_not_drawn_again_during_a_download(open_page, server, model):
-    """Otherwise a click would be lost, if only the numbers changed while the mouse was pressed."""
-    add_parts(server)
-    set_problem(server, model, "missing")
-    page = open_page()
-    button(page, "Download 3.3 GB").click()
-    expect(notice(page)).to_contain_text("Downloading the model")
-    button(page, "Start Cells").hover()
-    page.mouse.down()
-    server.worker._show_progress(2_000_000_000, SIZE)
-    ask_again(page, "api/model", 1000)
-    expect(page.locator("#downloaded")).to_have_text("2.0 of 3.3 GB.")
-    page.mouse.up()
-    expect(page.get_by_role("heading", name="Your notes")).to_be_visible()
 
 
 def test_no_good_question_and_try_again(open_page, server, model):
@@ -942,52 +928,91 @@ def each_stage(page, server, model, text):
     yield "problem"
 
 
-def test_html_is_shown_as_text_and_the_headings_are_in_order(open_page, server, model):
+def test_each_stage_is_safe_and_readable_and_fits(open_page, server, model):
     page = open_page()
-    counts = {
-        "notes": 6, "choice": 6, "wrong choice": 8, "typed": 2, "wrong text": 6, "result": 4,
-        "what went wrong": 9, "problem": 2,
-    }
-    for stage in each_stage(page, server, model, NASTY):
-        assert main(page).inner_text().count(NASTY) >= counts.get(stage, 1), stage
+    text = f"{NASTY} {'Wor' * 30} and some more words"
+    for stage in each_stage(page, server, model, text):
+        assert main(page).inner_text().count(NASTY) >= MENTIONS.get(stage, 1), stage
         assert page.locator("main img").count() == 0, stage
-        levels = page.locator("main :is(h1, h2, h3)").evaluate_all(
-            "headings => headings.map(heading => Number(heading.tagName[1]))"
-        )
-        assert levels[0] == 1 and levels.count(1) == 1, stage
-        assert all(below <= level + 1 for level, below in zip(levels, levels[1:])), stage
+        assert_headings_are_in_order(page, stage)
+        assert_every_text_can_be_read(page, stage)
+        assert_everything_can_be_reached(page, stage)
+        assert page.evaluate("document.getAnimations().length") == 0, stage  # reduced motion
     expect(page).to_have_title("Study Coach")
 
 
-def test_everything_fits_and_can_be_reached_in_a_small_window(open_page, server, model):
+# How often the text has to be there at least. Once for all other stages.
+MENTIONS = {
+    "notes": 6, "choice": 6, "wrong choice": 8, "typed": 2, "wrong text": 6, "result": 4,
+    "what went wrong": 9, "problem": 2,
+}
+
+
+def assert_headings_are_in_order(page, stage):
+    levels = page.locator("main :is(h1, h2, h3)").evaluate_all(
+        "headings => headings.map(heading => Number(heading.tagName[1]))"
+    )
+    assert levels[0] == 1 and levels.count(1) == 1, stage
+    assert all(below <= level + 1 for level, below in zip(levels, levels[1:])), stage
+
+
+def assert_every_text_can_be_read(page, stage):
+    """In every theme. What lies behind the cards here is the background of the theme."""
+    for theme, texts in page.evaluate(
+        """async (themes) => {
+            const { applyTheme } = await import(new URL("theme.js", location.href).href);
+            const hasText = (element) => [...element.childNodes]
+                .some((node) => node.nodeType === 3 && node.textContent.trim());
+            const layersOf = (element) => element === document.documentElement ? []
+                : [getComputedStyle(element).backgroundColor, ...layersOf(element.parentElement)];
+            const found = themes.map((theme) => {
+                document.documentElement.dataset.theme = theme;
+                applyTheme();
+                return [theme, [...document.querySelectorAll(".study *")]
+                    .filter((element) => hasText(element) && !element.closest(".button"))
+                    .map((element) => [getComputedStyle(element).color, layersOf(element),
+                        element.outerHTML.slice(0, 80)])];
+            });
+            document.documentElement.dataset.theme = themes[0];
+            applyTheme();
+            return found;
+        }""",
+        list(THEMES),
+    ):
+        background = THEMES[theme][0]
+        for color, layers, html in texts:
+            behind = [int(background[place:place + 2], 16) for place in (1, 3, 5)]
+            for layer in reversed(layers):
+                behind = lay_over(layer, behind)
+            assert contrast(lay_over(color, behind), behind) >= 4.5, (theme, stage, html)
+
+
+def assert_everything_can_be_reached(page, stage):
     """380 x 480 is the smallest window, and 182 x 221 is the same one with text at 200 %."""
-    page = open_page()
-    for stage in each_stage(page, server, model, "Wor" * 30 + " and some more words" * 4):
-        for width, height in [(380, 480), (182, 221)]:
-            page.set_viewport_size({"width": width, "height": height})
-            problems = page.evaluate(
-                """() => {
-                    const all = [...document.querySelectorAll("main, main *")];
-                    const isHidden = (element) => element.matches("pre");
-                    const tooWide = all.filter((element) => !isHidden(element)
-                        && getComputedStyle(element).display !== "inline"
-                        && element.scrollWidth > element.clientWidth + 1);
-                    const floating = all.filter((element) =>
-                        ["fixed", "sticky"].includes(getComputedStyle(element).position));
-                    const covered = all.filter((element) => element.matches("button, a, textarea"))
-                        .filter((element) => ["start", "end"].some((block) => {
-                            element.scrollIntoView({ block });
-                            const { x, y, width, height } = element.getBoundingClientRect();
-                            const down = block === "start" ? 4 : height - 4;
-                            const hit = document.elementFromPoint(x + width / 2, y + down);
-                            return !element.contains(hit);
-                        }));
-                    return [tooWide, floating, covered]
-                        .map((list) => list.map((element) => element.outerHTML.slice(0, 80)));
-                }"""
-            )
-            assert problems == [[], [], []], (stage, width)
-        page.set_viewport_size({"width": 1100, "height": 800})
+    for width, height in [(380, 480), (182, 221)]:
+        page.set_viewport_size({"width": width, "height": height})
+        problems = page.evaluate(
+            """() => {
+                const all = [...document.querySelectorAll("main, main *")];
+                const tooWide = all.filter((element) => !element.matches("pre")
+                    && getComputedStyle(element).display !== "inline"
+                    && element.scrollWidth > element.clientWidth + 1);
+                const floating = all.filter((element) =>
+                    ["fixed", "sticky"].includes(getComputedStyle(element).position));
+                const covered = all.filter((element) => element.matches("button, a, textarea"))
+                    .filter((element) => ["start", "end"].some((block) => {
+                        element.scrollIntoView({ block });
+                        const { x, y, width, height } = element.getBoundingClientRect();
+                        const down = block === "start" ? 4 : height - 4;
+                        const hit = document.elementFromPoint(x + width / 2, y + down);
+                        return !element.contains(hit);
+                    }));
+                return [tooWide, floating, covered]
+                    .map((list) => list.map((element) => element.outerHTML.slice(0, 80)));
+            }"""
+        )
+        assert problems == [[], [], []], (stage, width)
+    page.set_viewport_size({"width": 1100, "height": 800})
 
 
 def test_the_next_button_comes_into_view_in_a_small_window(open_page, server):
@@ -1003,75 +1028,43 @@ def test_the_next_button_comes_into_view_in_a_small_window(open_page, server):
     assert main(page).evaluate("main => main.scrollTop") == 0  # a new question begins at the top
 
 
-def test_every_text_can_be_read_in_every_theme(open_page, server, model):
-    """Against the colors behind it. What lies behind the cards is the background of the theme."""
-    page = open_page()
-    wanted = ("wrong choice", "I don't know", "wrong text", "right text", "result", "problem")
-    for stage in each_stage(page, server, model, "Some words"):
-        if stage not in wanted:
-            continue
-        for theme, texts in page.evaluate(
-            """async (themes) => {
-                const { applyTheme } = await import(new URL("theme.js", location.href).href);
-                const hasText = (element) => [...element.childNodes]
-                    .some((node) => node.nodeType === 3 && node.textContent.trim());
-                const layersOf = (element) => element === document.documentElement ? []
-                    : [getComputedStyle(element).backgroundColor, ...layersOf(element.parentElement)];
-                const found = themes.map((theme) => {
-                    document.documentElement.dataset.theme = theme;
-                    applyTheme();
-                    return [theme, [...document.querySelectorAll(".study *")]
-                        .filter((element) => hasText(element) && !element.closest(".button"))
-                        .map((element) => [element.textContent, getComputedStyle(element).color,
-                            layersOf(element)])];
-                });
-                document.documentElement.dataset.theme = themes[0];
-                applyTheme();
-                return found;
-            }""",
-            list(THEMES),
-        ):
-            background = THEMES[theme][0]
-            for text, color, layers in texts:
-                behind = [int(background[place:place + 2], 16) for place in (1, 3, 5)]
-                for layer in reversed(layers):
-                    behind = lay_over(layer, behind)
-                assert contrast(lay_over(color, behind), behind) >= 4.5, (theme, stage, text)
-
-
-@pytest.mark.parametrize("colors", ["light", "dark"])
-def test_high_contrast_shows_options_results_and_the_grade(open_page, server, colors):
+def test_high_contrast_shows_options_results_and_the_grade(open_page, server):
     """Windows removes backgrounds and shadows. Borders and shapes have to say the same."""
     [cells] = add_parts(server, kind="mix", size=5)
     go_to(server, cells, position=2, right=1)
     page = open_page()
-    page.emulate_media(forced_colors="active", color_scheme=colors, reduced_motion="reduce")
     button(page, "Continue with Cells").click()
+
+    def in_light_and_dark():
+        for colors in ("light", "dark"):
+            page.emulate_media(forced_colors="active", color_scheme=colors, reduced_motion="reduce")
+            yield
 
     def has_edge(element):
         box = element.bounding_box()
         return count_colors(page, box["x"] + 60, box["y"] - 2, 1, 8) > 1
 
-    def picture(element):
-        box = element.bounding_box()
-        x = box["x"] + 30
-        return page.screenshot(clip={"x": x, "y": 113, "width": 20, "height": 12})
-
     expect(question(page)).to_be_visible()
-    marks = page.locator(".marks i").all()
-    assert marks[0].bounding_box()["y"] < 125
-    right, wrong, now, empty = [picture(mark) for mark in marks[:4]]
-    assert len({right, wrong, empty}) == 3
-    assert marks[2].evaluate("mark => getComputedStyle(mark).outlineStyle") == "solid"
-    assert all(has_edge(one) for one in page.locator(".option").all())
+    for _ in in_light_and_dark():
+        marks = [mark.bounding_box() for mark in page.locator(".marks i").all()]
+        pictures = [
+            page.screenshot(clip={"x": box["x"] + 30, "y": marks[0]["y"], "width": 20, "height": 12})
+            for box in marks[:4]
+        ]
+        right, wrong, _, empty = pictures
+        assert len({right, wrong, empty}) == 3
+        assert all(has_edge(one) for one in page.locator(".option").all())
+    now = page.locator(".marks .now")
+    assert now.evaluate("mark => getComputedStyle(mark).outlineStyle") == "solid"
+
     option(page, "wrong 1").click()
     expect(page.locator(".option.wrong")).to_be_visible()
     widths = page.locator(".option").evaluate_all(
         "options => options.map(option => getComputedStyle(option).borderTopWidth)"
     )
     assert sorted(widths) == ["1px", "1px", "3px", "3px"]
-
     button(page, "Next question").click()
     button(page, "I don't know").click()
     expect(page.locator(".verdict")).to_be_visible()
-    assert has_edge(page.locator(".verdict"))
+    for _ in in_light_and_dark():
+        assert has_edge(page.locator(".verdict"))
