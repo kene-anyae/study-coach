@@ -46,9 +46,9 @@ Multiple choice needs wrong options that are really wrong. Tried on 2026-12-31 w
 | Time for one question | 3.7 s | 4.0 s |
 
 - **The one wrong answer** was "Chlorophyll absorbs red and blue light poorly". The notes say the opposite.
-- **A second request that checks the options** did not notice it when it only had to name the right letters (0.4 s). When it has to give a reason for every option first (3 s), it rejected both bad questions every time (8 of 8) and accepted all 24 good ones.
+- **A second request that checks the options** did not notice it when it only had to name the right letters (0.4 s). When it has to give a reason for every option first (3 s), it rejected both bad questions every time (8 of 8) and accepted all 21 good ones.
 - **The program can verify the copied sentence** by looking for it in the notes. All 20 were there.
-- **Reasons for wrong options are not always true**, in about 1 of 15 questions. So the sentence from the notes comes first, and the reason is small.
+- **Reasons for wrong options are not always true**, in about 1 of 10 questions. So the sentence from the notes comes first, and the reason is small.
 - Two questions were about the same sentence, because one copy was longer than the other.
 
 **What follows from it.** Every multiple choice question needs: a sentence that is really in the notes, four different options, and a check with reasons that finds exactly the right one. Otherwise it is thrown away and written again. That takes about 7 seconds, so the app must write questions ahead, while the student reads and answers.
