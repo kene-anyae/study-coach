@@ -778,6 +778,8 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
 | Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
 
+Everything that can be clicked or typed into shows its focus. The question and the page itself do not: only the program puts the focus there, so that a screen reader goes on at the right place. A frame around them would look like a button.
+
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
 - **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.
 - **The second click of a double click does nothing**, for every button: `event.detail > 1`, or less than half a second and 20 pixels after the last click, because Edge counts two single clicks if the mouse moves 3 pixels. It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.

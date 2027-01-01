@@ -105,6 +105,9 @@ pre { /* a table or code from the notes. It scrolls sideways */
   outline: 3px solid var(--link);
   outline-offset: 3px;
 }
+main:focus-visible, .question:focus-visible { /* Only the program puts the focus on these two. */
+  outline: 0;
+}
 
 .plain { /* a list without bullets */
   padding: 0;
@@ -217,7 +220,6 @@ main {
   overflow-y: auto;
   padding: 14px 16px var(--end);
   scroll-padding-bottom: 110px; /* what has the focus is not behind something that stays in view */
-  outline: 0;
 }
 main > * {
   max-width: 1080px;

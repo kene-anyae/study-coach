@@ -640,6 +640,80 @@ def test_a_round_with_the_keyboard_alone_and_what_is_read_out(open_page, server)
     page.keyboard.press("Enter")
     expect(button(page, "Back to topics")).to_be_focused()
     assert heard() == ["2 of 2. Mastered. It comes back in 3 days, with 4 questions."]
+
+
+def shows_its_focus(page):
+    """Say if the element with the focus looks different because of it."""
+    return page.evaluate(
+        """() => {
+            const one = document.activeElement;
+            // The radio button of a theme cannot be seen. The picture next to it has the frame.
+            const shown = one.matches(".themes input") ? one.nextElementSibling : one;
+            const { outlineStyle, outlineWidth, boxShadow } = getComputedStyle(shown);
+            const isMarked = one.matches("textarea") && boxShadow !== "none";
+            return isMarked || (outlineStyle !== "none" && outlineWidth !== "0px");
+        }"""
+    )
+
+
+def test_only_what_can_be_clicked_or_typed_into_shows_its_focus(open_page, server):
+    """The program puts the focus on the question and on the page. There, a frame only irritates."""
+    [cells] = add_parts(server, kind="mix", size=5, Cells=2)
+    page = open_page()
+
+    def press_tab_through_everything():
+        """Once around, from what has the focus. Each has to show it. Return the names."""
+        names, without = [], []
+        for _ in range(40):
+            page.keyboard.press("Tab")
+            name = page.evaluate(
+                "() => { const one = document.activeElement; return one === document.body ? ''"
+                " : one.id || one.value || one.innerText; }"
+            )
+            if name == "":  # past the last element, the focus leaves the page for a moment
+                continue
+            if name in names:
+                break
+            names.append(name)
+            if not shows_its_focus(page):
+                without.append(name)
+        assert without == []
+        return names
+
+    button(page, "Start Cells").focus()
+    page.keyboard.press("Enter")
+    expect(button(page, "Start the round")).to_be_focused()
+    assert shows_its_focus(page)
+    page.keyboard.press("Enter")
+    expect(page.locator(".waiting")).to_be_visible()
+    expect(main(page)).to_be_focused()
+    assert not shows_its_focus(page)
+    write_all(server.data)
+    ask_again(page)
+    expect(question(page)).to_be_focused()
+    assert not shows_its_focus(page)
+    names = press_tab_through_everything()
+    assert names[:5] == ["option-0", "option-1", "option-2", "option-3", "dont-know"]
+
+    option(page, "right").press("Enter")
+    expect(button(page, "Next question")).to_be_focused()
+    assert shows_its_focus(page)
+    page.keyboard.press("Enter")
+    expect(field(page)).to_be_focused()
+    assert shows_its_focus(page)
+    assert press_tab_through_everything()[:2] == ["main-button", "dont-know"]
+
+    button(page, "Settings").press("Enter")
+    expect(button(page, "Done")).to_be_focused()
+    assert {"late-night", "mix", "5"} <= set(press_tab_through_everything())
+    page.keyboard.press("Escape")
+    button(page, "Topics").press("Enter")
+    button(page, "Add notes").press("Enter")
+    expect(page.get_by_label("Choose a file")).to_be_focused()
+    assert shows_its_focus(page)
+    assert "notes" in press_tab_through_everything()
+
+
 def test_a_short_message_does_not_come_along_to_the_next_question(open_page, server):
     """But one that belongs to the new place stays."""
     add_parts(server, size=5, practice=True, Cells=5)
