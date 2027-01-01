@@ -726,7 +726,7 @@ textarea:focus {
 /* ---------- Dialog and short messages ---------- */
 
 dialog {
-  width: min(560px, 100vw - 24px);
+  width: min(620px, 100vw - 24px);
   max-height: 88vh;
   padding: 0;
   overflow: hidden;
@@ -736,6 +736,9 @@ dialog {
   color: var(--ink);
   backdrop-filter: blur(30px) saturate(1.5);
   box-shadow: var(--lit), 0 40px 80px -30px #000;
+}
+dialog:has(#notes) { /* what the coach has found fits into the usual window, above the buttons */
+  max-height: max(88vh, 100vh - 40px);
 }
 dialog[open] {
   display: flex;
@@ -747,10 +750,13 @@ dialog::backdrop {
 .dialog-body { /* only this scrolls, so an error below it is always in view */
   display: grid;
   grid-auto-rows: max-content; /* the field for the notes does not get smaller instead */
-  gap: 20px;
+  gap: 16px;
   padding: 20px;
   overflow-y: auto;
   scroll-padding-bottom: 90px;
+}
+.dialog-body label + textarea {
+  margin-top: -8px; /* closer to its name than to the rest */
 }
 .dialog-buttons { /* stay in view at the bottom, and hide what scrolls behind them */
   position: sticky;

@@ -258,6 +258,23 @@ def test_without_a_title_the_box_says_why_the_topic_has_this_name(open_page):
     expect(page.locator("#found p")).to_have_text([reason(NASTY)])
 
 
+@pytest.mark.parametrize("width, height", [(1100, 800), (1084, 761)])
+def test_what_was_found_can_be_read_without_scrolling(open_page, width, height):
+    """The window has 1100 x 800, and its frame takes some of it."""
+    page = open_page(width=width, height=height)
+    button(page, "Add my notes").click()
+    found = page.locator("#found")
+    notes = make_notes(Cells=8, Plants=8)
+    every_hint = "Some words first.\n" + notes.replace("# Biology", "")
+    for text, hints in [(notes, 1), (every_hint, 3)]:
+        type_notes(page, text)
+        expect(found.locator("p")).to_have_count(hints)
+        expect(found.locator("li")).to_have_count(2)
+        expect(found).to_be_in_viewport(ratio=1)
+        box, buttons = found.bounding_box(), page.locator(".dialog-buttons").bounding_box()
+        assert box["y"] + box["height"] <= buttons["y"]
+        for element in (page.locator(".dialog-body"), found.locator("ul")):
+            assert element.evaluate("one => one.scrollHeight - one.clientHeight") == 0
 
 
 def test_the_largest_notes_that_are_allowed(open_page, expected_errors):
