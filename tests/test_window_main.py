@@ -413,9 +413,8 @@ def test_a_damaged_file_is_kept_after_no_and_after_yes(tmp_path):
 
     with Program(["-m", "window"], tmp_path) as program:
         user32.PostMessageW(program.wait_for_window(), WM_COMMAND, IDYES, 0)
-        wait_until((tmp_path / "webview").exists, 20)  # the window itself is there
-        user32.PostMessageW(program.wait_for_window(), WM_CLOSE, 0, 0)
-        assert_all_end_within_2_seconds(program)
+        wait_until((tmp_path / "webview").exists, SLOW_START)  # the window itself is there
+        close_window(program, program.wait_for_window())
     [kept] = tmp_path.glob("study-damaged-*.sqlite")
     assert kept.read_bytes() == b"not a database"
     Data(file).close()  # the new one can be used
