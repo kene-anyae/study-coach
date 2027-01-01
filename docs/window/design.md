@@ -248,15 +248,12 @@ A file is read by the program and not by the page, because `decode()` in `coach/
 | A table with a header row and a line of dashes | `table` | 1 for each row below, written as `Planet: Mars; Moons: 2` |
 | A code block | `code` | None |
 | `###` and deeper | `heading` | None |
+| A quote, `> ...`, or a callout, `> [!note] ...` | What stands in it | Like the text without the signs |
 | A line of `---`, or an empty line | | None |
 
 Not counted: fewer than 3 words, more than 500 characters, text that ends with `?` or `:`, and the second of two equal facts.
 
-`e.g.` and initials like `J. Smith` do not end a sentence. This is the line that does it:
-
-```python
-SENTENCE_END = re.compile(r"(?<=[.!?])(?<![.\s]\w\.)\s+(?=[\"'(\[]?[A-Z0-9])")
-```
+`e.g.` and initials like `J. Smith` do not end a sentence. A year does not start a list, and it does not end a sentence that it starts: `1914. The war begins in Europe.` is one fact. The patterns are `ITEM_LINE` and `SENTENCE_END` in `window/facts.py`.
 
 **Worked example.** These notes have 5 facts:
 
@@ -631,7 +628,7 @@ Who could reach the server? Every program and every web page on this computer ca
 | The path starts with the secret: `/<secret>/...`, compared with `secrets.compare_digest` | Everybody who does not know the 43 random characters | 404 |
 | The body has at most 4,000,000 bytes | A mistake that fills the memory | 413 |
 
-The secret is in the path, so the page needs no cookie and no extra code: its own links are relative. It is never in a command line, a file or a log, and changes at each start.
+The secret is in the path, so the page needs no cookie and no extra code: its own links are relative. It is never in a command line or in our log, and changes at each start. WebView2 keeps the address in its history, in the same folder as the data. It is useless after the program has ended.
 
 Every reply has these headers:
 
@@ -874,6 +871,7 @@ All questions were read by one person. Another reader may judge a few of them di
 - **Large text and screens** with more than 100 % scaling were not tried.
 - **GitHub's computers** have Edge. Whether the real window opens there is not known. If not, that one test is skipped there with its reason, and stays a test by hand.
 - **Privacy of WebView2** was watched for 25 seconds, and only TCP connections were seen.
+- **If WebView2 cannot start**, for example because its folder is damaged, the window stays empty and there is no message of ours.
 - **Without WebView2**, pywebview falls back to the old Internet Explorer, where the page does not work. Windows 11 always has WebView2, so this is not handled.
 - **pywebview is a package with few maintainers.** Only `__main__.py` and `native.py` know it. Edge with `--app=` would be the way out.
 

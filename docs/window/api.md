@@ -432,4 +432,4 @@ The page shows `message` as it is, in the dialog if one is open, otherwise as a 
 
 - After `not_now`, and after `not_found` for a part or a question, the page does not show the message. It asks for `api/study` or `api/home` and shows that.
 - If there is no reply at all, the page shows "Study Coach does not answer. Close the window and open it again. Your answers are saved."
-- After `forbidden` and `too_large`, the server closes the connection without reading the rest.
+- After `forbidden`, the server closes the connection without reading the rest. After `too_large` it reads the rest in small pieces and throws it away, because Edge shows a reply only when everything was sent.
