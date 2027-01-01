@@ -32,7 +32,7 @@ This is the contract for `window/server.py` and `window/page/app.js`. The reason
 | [`POST api/model/download`](#post-apimodeldownload) | Starts the download, or goes on with it | Model |
 | [`POST api/model/stop`](#post-apimodelstop) | Stops the download | Model |
 
-**Files.** `GET` on the address itself sends `index.html`. The other names are `style.css`, `app.js`, `theme.js`, `coach.ico`, `sample.md` (the file `notes/sample.md`), `fonts/atkinson-400.woff2`, `fonts/atkinson-700.woff2` and `fonts/gabarito.woff2`. Every other path is `not_found`.
+**Files.** `GET` on the address itself sends `index.html`. The other names are `style.css`, `app.js`, `screens.js`, `home.js`, `notes.js`, `settings.js`, `basics.js`, `requests.js`, `theme.js`, `coach.ico`, `sample.md` (the file `notes/sample.md`), `fonts/atkinson-400.woff2`, `fonts/atkinson-700.woff2` and `fonts/gabarito.woff2`. Every other path is `not_found`.
 
 ## A request that comes twice
 

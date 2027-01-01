@@ -6,20 +6,18 @@ docs/window/design.md, "Start and end", has the reason for each step.
 import os
 import signal
 import threading
-from contextlib import suppress
+from contextlib import closing, suppress
+from datetime import datetime
 from pathlib import Path
 
 from window import native
+from window.data import Data, DataFileError, put_aside
 from window.server import CoachServer, log_error
+from window.topics import THEMES, get_theme
 
 ICON = Path(__file__).parent / "page" / "coach.ico"
 
 MAX_LOG_BYTES = 100_000
-
-# The theme at the start, and its background from window/page/theme.js. The window has this color
-# before the page is there, so nothing flashes.
-THEME = "late-night"
-BACKGROUND = "#12141f"
 
 
 def main() -> None:
@@ -32,7 +30,15 @@ def main() -> None:
         if event is None:
             return  # a window is open already, and comes to the front now
         delete_long_log(folder / "errors.log")
-        show_window(folder, event)
+        data = open_data(folder / "study.sqlite")
+        if data is None:
+            return
+        # Closing waits for a save that is under way.
+        with closing(data):
+            show_window(folder, event, data)
+    except DataFileError as error:
+        log_error(folder, error)
+        native.show_message(str(error))
     except ModuleNotFoundError as error:
         log_error(folder, error)
         native.show_message('A package is missing. Follow "Set it up" in the README again.')
@@ -59,12 +65,25 @@ def delete_long_log(path: Path) -> None:
             path.unlink()
 
 
-def show_window(folder: Path, event: int) -> None:
+def open_data(path: Path) -> Data | None:
+    """Return the saved data, or None if they are damaged and the student wants to keep them."""
+    try:
+        return Data(path)
+    except DataFileError as error:
+        if error.problem != "damaged":
+            raise
+        if not native.ask(str(error)):
+            return None
+    put_aside(path, datetime.now())
+    return Data(path)
+
+
+def show_window(folder: Path, event: int, data: Data) -> None:
     # Imported here and not at the top, so a second start ends quickly, and main() can show a
     # message if it fails.
     import webview
 
-    server = CoachServer(folder, THEME)
+    server = CoachServer(folder, data)
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
     native.use_own_taskbar_button()
@@ -79,7 +98,7 @@ def show_window(folder: Path, event: int) -> None:
         width=width,
         height=height,
         min_size=(380, 480),
-        background_color=BACKGROUND,
+        background_color=THEMES[get_theme(data)],  # so nothing flashes before the page is there
         text_select=True,
         zoomable=True,
     )
