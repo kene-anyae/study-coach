@@ -78,14 +78,16 @@ class Grade(BaseModel):
 class CoachModel:
     """The local model. `transport` lets tests answer the requests without Ollama."""
 
-    def __init__(self, name: str, transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self, name: str, transport: httpx.BaseTransport | None = None, max_tokens: int = 400
+    ) -> None:
         self._chat = ChatOllama(
             model=name,
             base_url=OLLAMA_URL,
             reasoning=False,  # this model thinks aloud by default, which is slow
             temperature=0.3,  # low for steady grades, but a second try can still differ
             num_ctx=8192,  # room for the longest notes, question and answer together
-            num_predict=400,  # stops a reply that never ends
+            num_predict=max_tokens,  # stops a reply that never ends
             client_kwargs={"timeout": REPLY_TIMEOUT, "trust_env": False},  # False: no proxy
             # The Ollama client follows redirects by default. Another program on this port could
             # use one to send the notes to another computer.
@@ -95,25 +97,33 @@ class CoachModel:
     def write_question(self, category: str, notes: str, already_asked: list[str]) -> str:
         """Return a new question about the notes, or raise ModelError."""
         data = {"category": category, "notes": notes, "already_asked": already_asked}
-        question = self._ask(QUESTION_RULES, data, Question.model_json_schema(), read_question)
+        question = self.ask(QUESTION_RULES, data, Question.model_json_schema(), read_question)
         if question is None:
             raise ModelError(
                 f"The model gave {MAX_TRIES} replies that are not a usable question. {TRY_AGAIN} "
-                "If this keeps happening, update Ollama."
+                "If this keeps happening, update Ollama.",
+                reason="bad_replies",
             )
         return question
 
     def grade_answer(self, notes: str, question: str, answer: str) -> Grade:
         """Return the grade of an answer. ModelError means that Ollama does not work."""
         data = {"notes": notes, "question": question, "student_answer": answer}
-        grade = self._ask(GRADE_RULES, data, Grade.model_json_schema(), read_grade)
+        grade = self.ask(GRADE_RULES, data, Grade.model_json_schema(), read_grade)
         if grade is None:
             # An error here could block the topic forever, because the next start grades the
             # same answer again. The student sees every grade and can flip this one.
             return Grade(explanation=COULD_NOT_GRADE, correct=False)
         return grade
 
-    def _ask(self, rules: str, data: dict, schema: dict, read_reply: Callable[[str], Any]) -> Any:
+    def ask(
+        self,
+        rules: str,
+        data: dict,
+        schema: dict,
+        read_reply: Callable[[str], Any],
+        tries: int = MAX_TRIES,
+    ) -> Any:
         """Send the request until read_reply accepts a reply, and return what it made of it.
 
         None means that every try failed.
@@ -122,7 +132,7 @@ class CoachModel:
             SystemMessage(rules),
             HumanMessage(json.dumps(data, ensure_ascii=False)),
         ]
-        for _ in range(MAX_TRIES):
+        for _ in range(tries):
             try:
                 return read_reply(self._send(messages, schema))
             except ValueError:
@@ -137,26 +147,39 @@ class CoachModel:
             return self._chat.invoke(messages, format=schema).content
         except httpx.TimeoutException as error:
             raise ModelError(
-                f"Ollama sent nothing for {REPLY_TIMEOUT} seconds ({error}). {TRY_AGAIN}"
+                f"Ollama sent nothing for {REPLY_TIMEOUT} seconds ({error}). {TRY_AGAIN}",
+                reason="timeout",
             ) from error
         except (httpx.HTTPError, httpx.InvalidURL) as error:
             # InvalidURL is not an HTTPError. httpx raises it if the reply is a redirect to an
             # address that it cannot read, such as "localhost:3000" without "http://".
-            raise ModelError(f"The connection to Ollama was lost ({error}). {TRY_AGAIN}") from error
+            raise ModelError(
+                f"The connection to Ollama was lost ({error}). {TRY_AGAIN}", reason="lost"
+            ) from error
         except ollama.ResponseError as error:
-            message = error.error or f"HTTP status {error.status_code}"
-            raise ModelError(f"Ollama reports an error: {message}. {TRY_AGAIN}") from error
+            message = str(error.error or f"HTTP status {error.status_code}")
+            raise ModelError(
+                f"Ollama reports an error: {message}. {TRY_AGAIN}",
+                reason="ollama_error",
+                detail=message,
+            ) from error
         except (json.JSONDecodeError, AttributeError, TypeError, RecursionError) as error:
             # The ollama package does not check the form of a reply. It fails with one of these if
             # the reply is not a JSON object, its "error" is not a text, or it is nested too deeply.
-            raise ModelError(f"Ollama sent a reply that cannot be read. {TRY_AGAIN}") from error
+            raise unreadable_error() from error
         except ValidationError as error:
-            # ValidationError subclasses ValueError, so without this _ask() would retry it as bad
+            # ValidationError subclasses ValueError, so without this ask() would retry it as bad
             # model output. Only Ollama's own ChatResponse belongs here; LangChain's AIMessageChunk
             # can fail for an empty reply (such as content: null), which counts as bad output.
             if error.title != "ChatResponse":
                 raise
-            raise ModelError(f"Ollama sent a reply that cannot be read. {TRY_AGAIN}") from error
+            raise unreadable_error() from error
+
+
+def unreadable_error() -> ModelError:
+    return ModelError(
+        f"Ollama sent a reply that cannot be read. {TRY_AGAIN}", reason="unreadable"
+    )
 
 
 def read_question(reply: str) -> str:
@@ -208,7 +231,8 @@ def check_ollama(name: str, transport: httpx.BaseTransport | None = None) -> Non
                 raise cloud_error(name)
             return
     raise ModelError(
-        f'The model "{name}" is not downloaded. Download it with this command: ollama pull {name}'
+        f'The model "{name}" is not downloaded. Download it with this command: ollama pull {name}',
+        reason="missing",
     )
 
 
@@ -224,7 +248,8 @@ def list_models(transport: httpx.BaseTransport | None) -> list[InstalledModel]:
     except (httpx.HTTPError, httpx.InvalidURL, ValidationError) as error:
         raise ModelError(
             "The program on port 11434 does not answer like Ollama. Close that program, or "
-            "restart Ollama, then run the same command."
+            "restart Ollama, then run the same command.",
+            reason="not_ollama",
         ) from error
 
 
@@ -232,11 +257,13 @@ def not_reachable_error() -> ModelError:
     """Nothing listens on Ollama's port. Return the error that says what to do about it."""
     if is_ollama_installed():
         return ModelError(
-            "Ollama is not running. Open Ollama from the Start menu, then run the same command."
+            "Ollama is not running. Open Ollama from the Start menu, then run the same command.",
+            reason="not_running",
         )
     return ModelError(
         "Ollama is not installed. Get it from https://ollama.com/download, then run the same "
-        "command."
+        "command.",
+        reason="not_installed",
     )
 
 
@@ -253,5 +280,6 @@ def cloud_error(name: str) -> ModelError:
     """Return the error for a model that would send the notes to Ollama's servers."""
     return ModelError(
         f'"{name}" is a cloud model. It runs on Ollama\'s servers, and your notes must stay on '
-        "this computer. Choose a model that runs here."
+        "this computer. Choose a model that runs here.",
+        reason="cloud",
     )

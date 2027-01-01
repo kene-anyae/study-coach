@@ -22,37 +22,48 @@
         <path d="M6 17h14M6 20.5h9" stroke="#2a45e0" stroke-width="1.6"/>
       </svg>
       <b>Study Coach</b>
+      <button type="button" id="settings" class="icon-button" data-do="settings"
+        aria-label="Settings">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+          <path d="M4 7h9M19 7h1M4 17h1M11 17h9"/>
+          <circle cx="16" cy="7" r="2.6"/>
+          <circle cx="8" cy="17" r="2.6"/>
+        </svg>
+      </button>
     </header>
     <!-- Before main, so the Tab key comes here first. On a narrow window it is at the bottom. -->
     <nav aria-label="Screens">
-      <button type="button" data-screen="topics">
+      <button type="button" id="show-topics" data-do="show-screen" data-screen="topics">
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
           <rect x="3" y="4" width="14" height="4" rx="1"/>
           <rect x="3" y="12" width="14" height="4" rx="1"/>
         </svg>
         Topics
       </button>
-      <button type="button" data-screen="study">
+      <button type="button" id="show-study" data-do="show-screen" data-screen="study">
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M4 4h12v9H9l-5 4z"/>
         </svg>
         Question
       </button>
-      <button type="button" data-screen="progress">
+      <button type="button" id="show-progress" data-do="show-screen" data-screen="progress">
         <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M4 17v-6M10 17V4M16 17V8"/>
         </svg>
         Progress
       </button>
     </nav>
-    <main tabindex="-1">
-      <h1></h1>
-    </main>
+    <main tabindex="-1"></main>
   </div>
-  <dialog aria-labelledby="dialog-title"></dialog>
-  <div id="toast"></div>
+  <dialog aria-labelledby="dialog-title">
+    <div class="dialog-body"></div>
+    <p class="dialog-error"></p>
+  </dialog>
+  <!-- As a popover, it can also lie above a dialog. -->
+  <div id="toast" popover="manual"></div>
   <!-- A screen reader reads what is written here. The element always stays, because new text in an
-       element that was just built is often not read out. -->
+       element that was just built is often not read out. While the dialog is open, it is there. -->
   <div id="spoken" class="only-spoken" aria-live="polite"></div>
 </body>
 </html>

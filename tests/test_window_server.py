@@ -4,13 +4,15 @@ import http.client
 import json
 import re
 import socket
+from contextlib import closing
 from pathlib import Path
 
 import pytest
-from window_fakes import running_server
+from window_fakes import MODEL, make_notes, read, running_server
 
 from window import server as server_module
-from window.server import MAX_BODY_BYTES
+from window.data import MESSAGES
+from window.server import MAX_BODY_BYTES, CoachServer
 
 PROJECT = Path(__file__).parent.parent
 PAGE = PROJECT / "window" / "page"
@@ -84,6 +86,12 @@ def assert_not_found(reply):
     [
         ("style.css", PAGE / "style.css", "text/css; charset=utf-8"),
         ("app.js", PAGE / "app.js", "text/javascript; charset=utf-8"),
+        ("screens.js", PAGE / "screens.js", "text/javascript; charset=utf-8"),
+        ("home.js", PAGE / "home.js", "text/javascript; charset=utf-8"),
+        ("notes.js", PAGE / "notes.js", "text/javascript; charset=utf-8"),
+        ("settings.js", PAGE / "settings.js", "text/javascript; charset=utf-8"),
+        ("basics.js", PAGE / "basics.js", "text/javascript; charset=utf-8"),
+        ("requests.js", PAGE / "requests.js", "text/javascript; charset=utf-8"),
         ("theme.js", PAGE / "theme.js", "text/javascript; charset=utf-8"),
         ("coach.ico", PAGE / "coach.ico", "image/x-icon"),
         ("sample.md", PROJECT / "notes" / "sample.md", "text/markdown; charset=utf-8"),
@@ -113,6 +121,15 @@ def test_the_icon_has_all_four_sizes():
     assert [content[6 + 16 * i] for i in range(count)] == [16, 32, 48, 0]
 
 
+def test_no_file_is_refused_if_the_program_is_busy(tmp_path):
+    """The page loads many files at once. Without one of its scripts, the window stays empty."""
+    with CoachServer(tmp_path, data=None) as server:  # it does not answer yet
+        address = ("127.0.0.1", server.server_port)
+        for _ in range(20):
+            with closing(socket.create_connection(address, timeout=10)):
+                pass
+
+
 @pytest.mark.parametrize("font", ["atkinson", "gabarito"])
 def test_the_license_of_each_font_is_there(font):
     assert "SIL OPEN FONT LICENSE Version 1.1" in (PAGE / "fonts" / f"{font}-OFL.txt").read_text()
@@ -138,7 +155,7 @@ def test_wrong_origin(server, method, origin):
 
 
 def test_origin_is_needed_only_for_a_post(server, requests):
-    requests["POST", "api/test"] = lambda body: {}
+    requests["POST", "api/test"] = lambda server, body: {}
     assert_forbidden(ask(server, "POST", "api/test", Origin=None))
     assert ask(server, "POST", "api/test")[0] == 200
     assert ask(server, "GET", Origin=None)[0] == 200
@@ -197,7 +214,7 @@ def test_unknown_method(server, method):
 
 
 def test_every_reply_has_the_headers(server, requests):
-    requests["GET", "api/test"] = lambda body: {"text": "ü"}
+    requests["GET", "api/test"] = lambda server, body: {"text": "ü"}
     replies = [
         ask(server),
         ask(server, path="style.css"),
@@ -212,14 +229,14 @@ def test_every_reply_has_the_headers(server, requests):
 
 
 def test_the_largest_body(server, requests):
-    requests["POST", "api/test"] = lambda body: {"bytes": len(body)}
+    requests["POST", "api/test"] = lambda server, body: {"bytes": len(body)}
     status, _, content = ask(server, "POST", "api/test", body=b"x" * MAX_BODY_BYTES)
     assert (status, json.loads(content)) == (200, {"bytes": 4_000_000})
 
 
 @pytest.mark.parametrize("is_sent", [True, False])
 def test_a_body_that_is_too_large(server, requests, is_sent):
-    requests["POST", "api/test"] = lambda body: pytest.fail("The body was read.")
+    requests["POST", "api/test"] = lambda server, body: pytest.fail("The body was read.")
     body = b"x" * 4_000_001 if is_sent else None
     reply = ask(server, "POST", "api/test", body, Content_Length="4000001")
     message = "The notes are too large. Use at most 1,000,000 bytes."
@@ -242,7 +259,7 @@ def test_the_checks_come_in_their_order(server):
 
 
 def test_an_error_in_our_code(server, requests, tmp_path):
-    def fail(body):
+    def fail(server, body):
         raise ValueError("The Calvin cycle happens in the stroma.")
 
     requests["GET", "api/test"] = fail
@@ -257,7 +274,7 @@ def test_an_error_in_our_code(server, requests, tmp_path):
 
 def test_a_body_that_stops_in_the_middle_does_nothing(server, requests, tmp_path):
     received = []
-    requests["POST", "api/test"] = lambda body: received.append(body) or {}
+    requests["POST", "api/test"] = lambda server, body: received.append(body) or {}
     with socket.create_connection(server.server_address, timeout=10) as page:
         own_address = f"127.0.0.1:{server.server_port}"
         page.sendall(
@@ -271,12 +288,12 @@ def test_a_body_that_stops_in_the_middle_does_nothing(server, requests, tmp_path
 
 
 def test_a_body_without_a_length_is_refused(server, requests):
-    requests["POST", "api/test"] = lambda body: {}
+    requests["POST", "api/test"] = lambda server, body: {}
     assert ask(server, "POST", "api/test", Transfer_Encoding="chunked")[0] == 400
 
 
 def test_an_error_gets_its_reply_even_if_it_cannot_be_logged(server, requests, tmp_path):
-    requests["GET", "api/test"] = lambda body: 1 / 0
+    requests["GET", "api/test"] = lambda server, body: 1 / 0
     (tmp_path / "errors.log").mkdir()
     assert ask(server, path="api/test")[0] == 500
 
@@ -287,3 +304,179 @@ def test_no_second_program_can_listen_on_our_port(server):
         other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         with pytest.raises(OSError):
             other.bind(("127.0.0.1", server.server_port))
+
+
+# The requests. What they do in detail is tested with the functions in topics.py.
+
+INVALID = "This did not work, and it is not your fault. Close Study Coach and open it again."
+SETTINGS = {"kind": "mix", "size": 10, "practice": True, "reviews": True, "theme": "late-night"}
+NOTES = {"text": make_notes(Cells=3), "source": "biology.md"}
+
+
+def post(server, path, fields):
+    """Send a JSON object, and return the status and the reply."""
+    status, _, content = ask(server, "POST", path, json.dumps(fields).encode())
+    return status, json.loads(content)
+
+
+def get_home(server):
+    status, _, content = ask(server, path="api/home")
+    assert status == 200
+    return json.loads(content)
+
+
+def test_home_at_the_first_start(server):
+    assert get_home(server) == {
+        "settings": SETTINGS, "model": MODEL, "current_part": None, "topics": []
+    }
+
+
+def test_settings_twice(server):
+    new = {"kind": "typed", "size": 15, "practice": False, "reviews": False, "theme": "deep-sea"}
+    for _ in range(2):
+        status, home = post(server, "api/settings", new)
+        assert (status, home["settings"]) == (200, new)
+    assert get_home(server)["settings"] == new
+    assert b'data-theme="deep-sea"' in ask(server)[2]  # the next time the page is loaded
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_read_a_file(server, encoding):
+    body = "# Größe\r\n".encode(encoding)
+    status, _, content = ask(server, "POST", "api/notes/read", body)
+    assert (status, json.loads(content)) == (200, {"text": "# Größe\r\n"})
+
+
+@pytest.mark.parametrize(
+    "body, message",
+    [
+        (b"\xff\x00", "This is not UTF-8 or UTF-16 text. Save the notes as plain text in UTF-8."),
+        (b"a\x00b", "This is not UTF-8 or UTF-16 text. Save the notes as plain text in UTF-8."),
+        (b"x" * 1_000_001, "The notes are too large. Use at most 1,000,000 bytes."),
+        (b"", "This file is empty."),
+        (b" \r\n\t\r\n", "This file is empty."),
+        ("\n".encode("utf-8-sig"), "This file is empty."),
+        ("".encode("utf-16"), "This file is empty."),
+    ],
+)
+def test_a_file_that_cannot_be_read(server, body, message):
+    assert_error(ask(server, "POST", "api/notes/read", body), 400, "notes_invalid", message)
+
+
+def test_the_largest_file(server):
+    status, _, content = ask(server, "POST", "api/notes/read", b"x" * 1_000_000)
+    assert (status, len(json.loads(content)["text"])) == (200, 1_000_000)
+
+
+def test_check_save_and_replace_notes(server):
+    found = {
+        "topic": "Biology",
+        "has_intro": False,
+        "parts": [{"name": "Cells", "facts": 3}],
+        "replaces": None,
+    }
+    assert post(server, "api/notes/check", NOTES) == (200, found)
+    assert get_home(server)["topics"] == []
+
+    status, home = post(server, "api/notes/save", NOTES | {"replace": False})
+    assert status == 200
+    assert home == get_home(server)
+    assert [topic["name"] for topic in home["topics"]] == ["Biology"]
+
+    # The same request again, as after a double click.
+    error = {"code": "topic_exists", "message": "You already have notes for this topic."}
+    assert post(server, "api/notes/save", NOTES | {"replace": False}) == (409, {"error": error})
+    assert get_home(server) == home
+
+    new = {"text": make_notes(Plants=3), "source": None}
+    replaces = {"topic_id": 1, "name": "Biology", "removed": ["Cells"], "restarts": []}
+    assert post(server, "api/notes/check", new)[1]["replaces"] == replaces
+    for _ in range(2):
+        status, home = post(server, "api/notes/save", new | {"replace": True})
+        assert status == 200
+        assert [part["name"] for part in home["topics"][0]["parts"]] == ["Plants"]
+
+
+@pytest.mark.parametrize("path, more", [("check", {}), ("save", {"replace": True})])
+def test_notes_that_cannot_be_used(server, path, more):
+    message = "There is no ## heading. Each category starts with one, like: ## Cells"
+    fields = {"text": "# Biology", "source": None} | more
+    error = {"code": "notes_invalid", "message": message}
+    assert post(server, f"api/notes/{path}", fields) == (400, {"error": error})
+
+
+def test_delete_a_topic_twice(server):
+    post(server, "api/notes/save", NOTES | {"replace": False})
+    for _ in range(2):
+        status, home = post(server, "api/topics/delete", {"topic_id": 1})
+        assert (status, home["topics"]) == (200, [])
+    assert post(server, "api/topics/delete", {"topic_id": 2**63 - 1})[0] == 200
+
+
+@pytest.mark.parametrize(
+    "path, right, wrong",
+    [
+        ("settings", SETTINGS, {"kind": "essay"}),
+        ("settings", SETTINGS, {"kind": ["mix"]}),
+        ("settings", SETTINGS, {"kind": None}),
+        ("settings", SETTINGS, {"size": 7}),
+        ("settings", SETTINGS, {"size": "10"}),
+        ("settings", SETTINGS, {"size": True}),
+        ("settings", SETTINGS, {"size": 10.0}),
+        ("settings", SETTINGS, {"practice": 1}),
+        ("settings", SETTINGS, {"reviews": None}),
+        ("settings", SETTINGS, {"theme": "Ember"}),
+        ("settings", SETTINGS, {"theme": ["ember"]}),
+        ("settings", SETTINGS, {"more": 1}),
+        ("notes/check", NOTES, {"text": None}),
+        ("notes/check", NOTES, {"text": ["# A"]}),
+        ("notes/check", NOTES, {"source": False}),
+        ("notes/check", NOTES, {"replace": False}),
+        ("notes/save", NOTES | {"replace": False}, {"replace": "false"}),
+        ("notes/save", NOTES | {"replace": False}, {"replace": 0}),
+        ("notes/save", NOTES | {"replace": False}, {"replace": None}),
+        ("notes/save", NOTES | {"replace": False}, {"text": 1}),
+        ("topics/delete", {"topic_id": 1}, {"topic_id": True}),
+        ("topics/delete", {"topic_id": 1}, {"topic_id": "1"}),
+        ("topics/delete", {"topic_id": 1}, {"topic_id": 1.0}),
+        ("topics/delete", {"topic_id": 1}, {"topic_id": 0}),
+        ("topics/delete", {"topic_id": 1}, {"topic_id": 2**63}),
+    ],
+)
+def test_a_wrong_field_changes_nothing(server, path, right, wrong):
+    post(server, "api/notes/save", {"text": "# A\n## B\n- One fact here.", "source": None,
+                                    "replace": False})
+    before = get_home(server)
+    error = {"error": {"code": "invalid", "message": INVALID}}
+    assert post(server, f"api/{path}", right | wrong) == (400, error)
+
+    [name] = wrong
+    if name in right:
+        without = {key: value for key, value in right.items() if key != name}
+        assert post(server, f"api/{path}", without) == (400, error)
+    assert get_home(server) == before
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"", b"{", b"null", b"[]", b'["topic_id"]', b'"topic_id"', b"\xff", b"1", b"[" * 1_000_000],
+)
+def test_a_body_that_is_not_a_json_object(server, body, tmp_path):
+    assert_error(ask(server, "POST", "api/topics/delete", body), 400, "invalid", INVALID)
+    assert not (tmp_path / "errors.log").exists()
+
+
+def test_a_request_while_the_disk_is_full(server):
+    with server.data.transaction() as connection:
+        connection.execute(
+            "CREATE TRIGGER full BEFORE INSERT ON facts BEGIN SELECT RAISE(ABORT, 'full'); END"
+        )
+    status, reply = post(server, "api/notes/save", NOTES | {"replace": False})
+    message = "This could not be saved. Your disk may be full. Make some room and try again."
+    assert (status, reply) == (500, {"error": {"code": "not_saved", "message": message}})
+    assert read(server.data, "SELECT * FROM topics") == []
+
+
+def test_every_error_has_a_status_and_a_message():
+    with_a_message = set(MESSAGES) | {"notes_invalid"}  # this one brings its own
+    assert set(server_module.STATUS) == with_a_message

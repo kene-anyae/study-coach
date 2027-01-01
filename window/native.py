@@ -11,8 +11,12 @@ ERROR_ALREADY_EXISTS = 183
 INFINITE = 0xFFFFFFFF
 ANY_PROCESS = 0xFFFFFFFF
 SW_RESTORE = 9
+MB_YESNO = 0x4
 MB_ICONERROR = 0x10
+MB_ICONWARNING = 0x30
+MB_DEFBUTTON2 = 0x100
 MB_SETFOREGROUND = 0x10000
+IDYES = 6
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -82,3 +86,10 @@ def use_own_taskbar_button() -> None:
 def show_message(text: str) -> None:
     """Show a message box and wait until it is closed."""
     user32.MessageBoxW(None, text, "Study Coach", MB_ICONERROR | MB_SETFOREGROUND)
+
+
+def ask(question: str) -> bool:
+    """Show a message box with Yes and No, and return whether the answer is Yes."""
+    # The Enter key means No, because Yes changes something.
+    style = MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_SETFOREGROUND
+    return user32.MessageBoxW(None, question, "Study Coach", style) == IDYES

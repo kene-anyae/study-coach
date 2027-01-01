@@ -1,0 +1,260 @@
+"""The prompts, the form of the replies and the checks, as in docs/window/design.md, "Prompts"."""
+
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from window.questions import (
+    CHECK_RULES,
+    CHOICE_RULES,
+    TYPED_RULES,
+    Check,
+    ChoiceDraft,
+    Draft,
+    TypedDraft,
+    agrees_with_key,
+    choose_notes,
+    gives_away,
+    name_options,
+    read_draft,
+    simplify_option,
+)
+
+DESIGN = Path(__file__).parent.parent / "docs" / "window" / "design.md"
+
+WRONG_ANSWERS = [
+    {"text": "three", "why_wrong": "These are the atoms of half of the new molecule."},
+    {"text": "six", "why_wrong": "This is the number of molecules for one glucose."},
+    {"text": "seven", "why_wrong": "No molecule in these notes has seven."},
+]
+TYPED = {"question": "How many carbon atoms does RuBP have?", "right_answer": "five"}
+CHOICE = TYPED | {"wrong_answers": WRONG_ANSWERS}
+
+
+def read_choice(**changes):
+    return read_draft(ChoiceDraft.model_validate_json(json.dumps(CHOICE | changes)))
+
+
+def read_typed(**changes):
+    return read_draft(TypedDraft.model_validate_json(json.dumps(TYPED | changes)))
+
+
+def wrong_answers(first):
+    """Return the 3 wrong answers, with another text for the first one."""
+    return [WRONG_ANSWERS[0] | {"text": first}, *WRONG_ANSWERS[1:]]
+
+
+# The prompts
+
+
+def read_prompt(title):
+    """Return the text of a prompt as it stands in the design."""
+    section = DESIGN.read_text(encoding="utf-8").split(f"### {title}\n")[1]
+    return section.split("```\n")[1].rstrip("\n")
+
+
+def test_the_prompts_are_those_of_the_design():
+    assert CHOICE_RULES == read_prompt("Writing a choice")
+    assert CHECK_RULES == read_prompt("Checking a choice")
+
+
+def test_the_prompt_for_a_typed_question_has_only_two_differences():
+    choice, typed = CHOICE_RULES.split("\n"), TYPED_RULES.split("\n")
+    assert typed[0] == choice[0].replace("multiple-choice", "short")
+    start = choice.index('- "right_answer" is short.')
+    end = choice.index("- Write in the language of the notes.")
+    assert typed[1:] == [*choice[1:start], read_prompt("Writing a typed question"), *choice[end:]]
+
+
+# The notes for the model
+
+
+def test_short_notes_are_sent_completely_in_their_order():
+    assert choose_notes(["one", "two", "three"], "two") == "- one\n- two\n- three"
+
+
+def test_long_notes_are_cut_to_the_nearest_neighbors_on_both_sides():
+    facts = [f"{number} ".ljust(498, "x") for number in range(20)]  # with "- " 500 characters
+
+    def chosen(number):
+        notes = choose_notes(facts, facts[number])
+        assert len(notes) <= 4000
+        return [int(line.split()[1]) for line in notes.split("\n")]
+
+    assert chosen(10) == [7, 8, 9, 10, 11, 12, 13]
+    assert chosen(0) == [0, 1, 2, 3, 4, 5, 6]
+    assert chosen(18) == [13, 14, 15, 16, 17, 18, 19]
+
+
+@pytest.mark.parametrize("last_length, lines", [(1997, 2), (1998, 1)])
+def test_notes_have_at_most_4000_characters(last_length, lines):
+    # Two lines with "- " in front and a line break between them: 2000 + 1 + 1999
+    notes = choose_notes(["a" * 1998, "b" * last_length], "a" * 1998)
+    assert len(notes) == (4000 if lines == 2 else 2000)
+
+
+# A good reply
+
+
+def test_a_good_choice():
+    draft = read_choice()
+    assert (draft.question, draft.answer) == ("How many carbon atoms does RuBP have?", "five")
+    assert sorted(draft.options, key=lambda option: option["text"]) == [
+        {"text": "five", "why": None},
+        {"text": "seven", "why": "No molecule in these notes has seven."},
+        {"text": "six", "why": "This is the number of molecules for one glucose."},
+        {"text": "three", "why": "These are the atoms of half of the new molecule."},
+    ]
+
+
+def test_a_good_typed_question():
+    question = "How many carbon atoms does RuBP have?"
+    assert read_typed(right_answer="It has five.") == Draft(question, "It has five.", None)
+
+
+def test_the_right_option_can_stand_in_every_place():
+    places = {[option["why"] for option in read_choice().options].index(None) for _ in range(200)}
+    assert places == {0, 1, 2, 3}
+
+
+def test_texts_are_cleaned():
+    draft = read_choice(
+        question="\u0007 How many? \n",
+        right_answer=" five\u0000 ",
+        wrong_answers=[{"text": f" {n}\t", "why_wrong": f" Not {n}. "} for n in (1, 2, 3)],
+    )
+    assert (draft.question, draft.answer) == ("How many?", "five")
+    assert {(option["text"], option["why"]) for option in draft.options} == {
+        ("five", None), ("1", "Not 1."), ("2", "Not 2."), ("3", "Not 3.")
+    }
+
+
+# The reply has exactly the fields
+
+
+BAD_FORMS = {
+    "empty": "",
+    "not JSON": "How many carbon atoms does RuBP have?",
+    "cut off": json.dumps(CHOICE)[:-1],
+    "a list": json.dumps([CHOICE]),
+    "extra field": json.dumps(CHOICE | {"level": "easy"}),
+    "missing field": json.dumps({"question": "How many?", "wrong_answers": WRONG_ANSWERS}),
+    "a number as the answer": json.dumps(CHOICE | {"right_answer": 5}),
+    "null": json.dumps(CHOICE | {"question": None}),
+    "wrong answers as texts": json.dumps(CHOICE | {"wrong_answers": ["three", "six", "seven"]}),
+    "a wrong answer without its reason": json.dumps(
+        CHOICE | {"wrong_answers": [*WRONG_ANSWERS[:2], {"text": "seven"}]}
+    ),
+}
+
+
+@pytest.mark.parametrize("reply", BAD_FORMS.values(), ids=BAD_FORMS)
+def test_a_reply_with_another_form_is_refused(reply):
+    with pytest.raises(ValidationError):
+        ChoiceDraft.model_validate_json(reply)
+
+
+def test_a_typed_question_has_no_options():
+    with pytest.raises(ValidationError):
+        TypedDraft.model_validate_json(json.dumps(CHOICE))
+
+
+# The other checks
+
+
+@pytest.mark.parametrize("read", [read_choice, read_typed])
+@pytest.mark.parametrize(
+    "field, length", [("question", 500), ("right_answer", 300)], ids=["question", "answer"]
+)
+def test_the_length_of_the_question_and_the_answer(read, field, length):
+    read(**{field: "a" * length})
+    for text in ("", " \n\u0007", "a" * (length + 1)):
+        with pytest.raises(ValueError, match="characters"):
+            read(**{field: text})
+
+
+@pytest.mark.parametrize("field", ["text", "why_wrong"])
+def test_the_length_of_a_wrong_answer(field):
+    def read_with(text):
+        return read_choice(wrong_answers=[WRONG_ANSWERS[0] | {field: text}, *WRONG_ANSWERS[1:]])
+
+    read_with("a" * 300)
+    for text in ("", " ", "a" * 301):
+        with pytest.raises(ValueError, match="characters"):
+            read_with(text)
+
+
+@pytest.mark.parametrize("read", [read_choice, read_typed])
+def test_the_answer_must_not_stand_in_the_question(read):
+    with pytest.raises(ValueError, match="stands in the question"):
+        read(question="What has five carbon atoms?")
+
+
+@pytest.mark.parametrize(
+    "question, answer, expected",
+    [
+        ("What does ATP synthase make?", "ATP synthase", True),
+        ("What does the enzyme (atp-synthase) make?", "ATP Synthase.", True),
+        ("Is it \u201cATP\u201d?", "ATP", True),
+        ("What does ATP\nsynthase make?", "ATP synthase", True),
+        ("What does the synthase of ATP make?", "ATP synthase", False),
+        ("Which question is about charges?", "ion", False),  # questION
+        ("How many atoms are in RuBP?", "RuBP has five atoms", False),
+        ("Welche Farbe hat die Stra\u00dfe?", "STRASSE", True),
+        ("Which sign stands for a product?", "*", False),  # an answer without any word
+    ],
+)
+def test_gives_away(question, answer, expected):
+    assert gives_away(question, answer) is expected
+
+
+@pytest.mark.parametrize("number", [0, 1, 2, 4])
+def test_there_must_be_3_wrong_answers(number):
+    answers = [{"text": f"wrong {n}", "why_wrong": "No."} for n in range(number)]
+    with pytest.raises(ValueError, match=f"{number + 1} options"):
+        read_choice(wrong_answers=answers)
+
+
+@pytest.mark.parametrize("text", ["five", "Five", " five ", "five.", "fi ve", "SIX."])
+def test_equal_options_are_refused(text):
+    # The last one is equal to another wrong answer, the others to the right one.
+    with pytest.raises(ValueError, match="same"):
+        read_choice(wrong_answers=wrong_answers(text))
+
+
+@pytest.mark.parametrize(
+    "one, other",
+    [("m * a", "m / a"), ("-5", "5"), ("x", "x'"), ("5 cm", "5 m"), (".5", "5"), ("a.b", "ab")],
+)
+def test_other_signs_make_options_different(one, other):
+    assert simplify_option(one) != simplify_option(other)
+    read_choice(right_answer=one, wrong_answers=wrong_answers(other))
+
+
+# The second request
+
+
+def test_the_options_get_letters_in_their_mixed_order():
+    options = [{"text": text, "why": None} for text in ("six", "five", "three", "seven")]
+    assert name_options(options) == {"A": "six", "B": "five", "C": "three", "D": "seven"}
+
+
+@pytest.mark.parametrize(
+    "right_letters, expected", [("B", True), ("", False), ("C", False), ("BC", False)]
+)
+def test_the_check_must_find_exactly_our_option(right_letters, expected):
+    options = [{"text": "x", "why": why} for why in ("No.", None, "No.", "No.")]
+    judged = {
+        letter: {"reason": "The notes say so.", "is_right": letter in right_letters}
+        for letter in "ABCD"
+    }
+    check = Check.model_validate_json(json.dumps(judged))
+    assert agrees_with_key(check, options) is expected
+
+
+def test_the_check_explains_before_it_decides():
+    # The model writes the fields in the order of the schema.
+    judged = Check.model_json_schema()["$defs"]["Judged"]
+    assert list(judged["properties"]) == ["reason", "is_right"]

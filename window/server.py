@@ -9,14 +9,26 @@ import socket
 import traceback
 from collections.abc import Callable
 from contextlib import suppress
-from datetime import datetime
+from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+from window.data import Data, RequestError
+from window.topics import (
+    check_notes,
+    delete_topic,
+    get_home,
+    get_theme,
+    read_file,
+    save_notes,
+    save_settings,
+)
 
 PROJECT = Path(__file__).parent.parent
 PAGE = PROJECT / "window" / "page"
 
 MAX_BODY_BYTES = 4_000_000
+MAX_ID = 2**63 - 1  # the largest number that SQLite can save
 
 HEADERS = {
     # The page can load only our own files. So even if text from the notes became a script by
@@ -42,6 +54,12 @@ FILES = {
     "": (PAGE / "index.html", HTML),
     "style.css": (PAGE / "style.css", CSS),
     "app.js": (PAGE / "app.js", SCRIPT),
+    "screens.js": (PAGE / "screens.js", SCRIPT),
+    "home.js": (PAGE / "home.js", SCRIPT),
+    "notes.js": (PAGE / "notes.js", SCRIPT),
+    "settings.js": (PAGE / "settings.js", SCRIPT),
+    "basics.js": (PAGE / "basics.js", SCRIPT),
+    "requests.js": (PAGE / "requests.js", SCRIPT),
     "theme.js": (PAGE / "theme.js", SCRIPT),
     "coach.ico": (PAGE / "coach.ico", "image/x-icon"),
     "sample.md": (PROJECT / "notes" / "sample.md", "text/markdown; charset=utf-8"),
@@ -50,30 +68,23 @@ FILES = {
     "fonts/gabarito.woff2": (PAGE / "fonts" / "gabarito.woff2", FONT),
 }
 
-# Every request that is not for a file: the method, the path and the function that answers it, such
-# as ("GET", "api/home"): home. The function gets the body and returns the reply as a dictionary,
-# or raises a RequestError.
-REQUESTS: dict[tuple[str, str], Callable[[bytes], dict]] = {}
-
-# The status and the message for each code.
-ERRORS = {
-    "invalid": (
-        400,
-        "This did not work, and it is not your fault. Close Study Coach and open it again.",
-    ),
-    "forbidden": (403, "This is not for you."),
-    "not_found": (404, "This is not there any more."),
-    "too_large": (413, "The notes are too large. Use at most 1,000,000 bytes."),
-    "internal": (500, "Something went wrong. What you have answered is saved. Try again."),
+# The status for the code of each error. The messages are in data.py.
+STATUS = {
+    "invalid": 400,
+    "notes_invalid": 400,
+    "empty_answer": 400,
+    "answer_too_long": 400,
+    "forbidden": 403,
+    "not_found": 404,
+    "topic_exists": 409,
+    "not_now": 409,
+    "too_large": 413,
+    "not_saved": 500,
+    "internal": 500,
 }
 
-
-class RequestError(Exception):
-    """A request that gets an error as its reply. `code` is one of ERRORS."""
-
-    def __init__(self, code: str) -> None:
-        super().__init__(code)
-        self.code = code
+# What the page gets to know about Ollama. Later, this comes from the worker.
+MODEL = {"state": "ready", "title": None, "text": None, "done": None, "total": None}
 
 
 class CoachServer(ThreadingHTTPServer):
@@ -81,12 +92,15 @@ class CoachServer(ThreadingHTTPServer):
 
     # With Python's usual value, a second program could listen on our port and get our requests.
     allow_reuse_address = False
+    # The page loads many files at once. With the usual 5, Windows refuses some of them if the
+    # computer is busy. Without one of its scripts, the window stays empty.
+    request_queue_size = 64
 
-    def __init__(self, folder: Path, theme: str) -> None:
-        """`folder` gets errors.log. `theme` is the name of the theme that the page starts with."""
+    def __init__(self, folder: Path, data: Data) -> None:
+        """`folder` gets errors.log."""
         super().__init__(("127.0.0.1", 0), Handler)
         self.folder = folder
-        self.theme = theme
+        self.data = data
         self.host = f"127.0.0.1:{self.server_port}"
         # Only the page knows it, so no other program and no web page can use this server.
         self.secret = secrets.token_urlsafe(32)
@@ -108,14 +122,14 @@ class Handler(BaseHTTPRequestHandler):
         try:
             reply = self.find_reply()
         except RequestError as error:
-            reply = error_reply(error.code)
+            reply = error_reply(error)
         except ConnectionError:
             raise  # the page is gone, see handle_error()
         except Exception as error:
             log_error(self.server.folder, error)
-            reply = error_reply("internal")
+            reply = error_reply(RequestError("internal"))
         self.send_reply(*reply)
-        if reply == error_reply("too_large"):
+        if reply[0] == STATUS["too_large"]:
             self.throw_away_body()
 
     do_GET = do_POST = answer
@@ -129,13 +143,13 @@ class Handler(BaseHTTPRequestHandler):
             file, content_type = FILES[path]
             content = file.read_bytes()
             if path == "":
-                content = content.replace(b"{theme}", self.server.theme.encode())
+                content = content.replace(b"{theme}", get_theme(self.server.data).encode())
             return 200, content_type, content
 
         function = REQUESTS.get((self.command, path))
         if function is None:
             raise RequestError("not_found")
-        return json_reply(200, function(body))
+        return json_reply(200, function(self.server, body))
 
     def check_sender(self) -> str:
         """Refuse everybody except our own page. Return the path without the secret."""
@@ -196,7 +210,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
         """Replace the HTML page that Python sends for another method or a broken request."""
-        self.send_reply(*error_reply("not_found"))
+        self.send_reply(*error_reply(RequestError("not_found")))
 
     def log_message(self, format: str, *args: object) -> None:
         """Write nothing. The paths contain the secret."""
@@ -206,9 +220,9 @@ def json_reply(status: int, content: dict) -> tuple[int, str, bytes]:
     return status, "application/json; charset=utf-8", json.dumps(content).encode()
 
 
-def error_reply(code: str) -> tuple[int, str, bytes]:
-    status, message = ERRORS[code]
-    return json_reply(status, {"error": {"code": code, "message": message}})
+def error_reply(error: RequestError) -> tuple[int, str, bytes]:
+    content = {"error": {"code": error.code, "message": str(error)}}
+    return json_reply(STATUS[error.code], content)
 
 
 def log_error(folder: Path, error: Exception) -> None:
@@ -224,3 +238,93 @@ def log_error(folder: Path, error: Exception) -> None:
     # If the disk is full, the student must still get a reply.
     with suppress(OSError), (folder / "errors.log").open("a", encoding="utf-8") as log:
         log.write(" ".join(words) + "\n")
+
+
+# What a field of a request can be. `type(value) is int` also refuses true, which is a number for
+# isinstance().
+
+
+def is_text(value: object) -> bool:
+    return type(value) is str
+
+
+def is_text_or_null(value: object) -> bool:
+    return value is None or is_text(value)
+
+
+def is_number(value: object) -> bool:
+    return type(value) is int
+
+
+def is_yes_or_no(value: object) -> bool:
+    return type(value) is bool
+
+
+def is_id(value: object) -> bool:
+    return is_number(value) and 1 <= value <= MAX_ID
+
+
+def read_fields(body: bytes, **checks: Callable[[object], bool]) -> dict:
+    """Return the JSON object of a request: read_fields(body, topic_id=is_id) is {"topic_id": 1}.
+
+    It must have exactly the named fields, and each value must pass the check of its field.
+    """
+    try:
+        fields = json.loads(body)
+    except (ValueError, RecursionError):  # not JSON, or thousands of brackets inside each other
+        raise RequestError("invalid") from None
+    if type(fields) is not dict or fields.keys() != checks.keys():
+        raise RequestError("invalid")
+    if not all(is_right(fields[name]) for name, is_right in checks.items()):
+        raise RequestError("invalid")
+    return fields
+
+
+# The requests. Each function has the name of its path, gets the body, and returns the reply as a
+# dictionary or raises RequestError.
+
+
+def home(server: CoachServer, body: bytes) -> dict:
+    return get_home(server.data, MODEL, date.today())
+
+
+def settings(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(
+        body,
+        kind=is_text,
+        size=is_number,
+        practice=is_yes_or_no,
+        reviews=is_yes_or_no,
+        theme=is_text,
+    )
+    return save_settings(server.data, MODEL, date.today(), **fields)
+
+
+def notes_read(server: CoachServer, body: bytes) -> dict:
+    return read_file(body)  # the only body that is not JSON
+
+
+def notes_check(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, text=is_text, source=is_text_or_null)
+    return check_notes(server.data, **fields)
+
+
+def notes_save(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, text=is_text, source=is_text_or_null, replace=is_yes_or_no)
+    return save_notes(server.data, MODEL, date.today(), **fields)
+
+
+def topics_delete(server: CoachServer, body: bytes) -> dict:
+    fields = read_fields(body, topic_id=is_id)
+    return delete_topic(server.data, MODEL, date.today(), **fields)
+
+
+# Every request that is not for a file.
+REQUESTS: dict[tuple[str, str], Callable[[CoachServer, bytes], dict]] = {
+    ("GET", "api/home"): home,
+    ("POST", "api/settings"): settings,
+    ("POST", "api/notes/read"): notes_read,
+    ("POST", "api/notes/check"): notes_check,
+    ("POST", "api/notes/save"): notes_save,
+    ("POST", "api/topics/delete"): topics_delete,
+}

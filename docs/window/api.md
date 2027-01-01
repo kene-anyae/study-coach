@@ -1,6 +1,6 @@
 # The requests between the page and the program
 
-This is the contract for `window/server.py` and `window/page/app.js`. The reasons are in [design.md](design.md).
+This is the contract between `window/server.py` and the page. `window/page/requests.js` sends every request. The reasons are in [design.md](design.md).
 
 ## For all requests
 
@@ -32,7 +32,7 @@ This is the contract for `window/server.py` and `window/page/app.js`. The reason
 | [`POST api/model/download`](#post-apimodeldownload) | Starts the download, or goes on with it | Model |
 | [`POST api/model/stop`](#post-apimodelstop) | Stops the download | Model |
 
-**Files.** `GET` on the address itself sends `index.html`. The other names are `style.css`, `app.js`, `theme.js`, `coach.ico`, `sample.md` (the file `notes/sample.md`), `fonts/atkinson-400.woff2`, `fonts/atkinson-700.woff2` and `fonts/gabarito.woff2`. Every other path is `not_found`.
+**Files.** `GET` on the address itself sends `index.html`. The other names are `style.css`, `app.js`, `screens.js`, `home.js`, `notes.js`, `settings.js`, `basics.js`, `requests.js`, `theme.js`, `coach.ico`, `sample.md` (the file `notes/sample.md`), `fonts/atkinson-400.woff2`, `fonts/atkinson-700.woff2` and `fonts/gabarito.woff2`. Every other path is `not_found`.
 
 ## A request that comes twice
 
@@ -110,7 +110,7 @@ The body is the file itself, not JSON. The page sends it as it is, so the progra
 {"text": "# Photosynthesis\n\n## Light reactions\n- The light reactions happen in the thylakoid membranes."}
 ```
 
-Errors: `notes_invalid` if it is not UTF-8 or UTF-16 text, or has more than 1,000,000 bytes.
+Errors: `notes_invalid` if it is not UTF-8 or UTF-16 text, or has more than 1,000,000 bytes. Also if there is nothing in it but spaces and empty lines: `This file is empty.`
 
 ### POST api/notes/check
 
@@ -392,7 +392,9 @@ The page sends this every second while the state is not `ready` and no run is wa
 {"state": "downloading", "title": "Downloading the model", "text": "You can add notes in the meantime. If you stop or close the window, it goes on from here next time.", "done": 1200000000, "total": 3324162340}
 ```
 
-`state` is one of `checking`, `ready`, `not_installed`, `not_running`, `not_ollama`, `missing`, `downloading` and `trouble`. The titles and texts are in [design.md](design.md#what-the-student-sees). The page shows them as they are, and chooses the buttons by `state`. `done` and `total` are bytes, and only there while it is downloading. `total` is null until Ollama has said it.
+`state` is one of `checking`, `ready`, `not_installed`, `not_running`, `not_ollama`, `missing`, `downloading` and `trouble`. The titles and texts are in [design.md](design.md#what-the-student-sees). The page shows them as they are, and chooses the buttons by `state`. `done` and `total` are bytes. They are there while it is downloading. In the state `missing` they keep the last numbers after a download that was stopped or broke off since the program started. Otherwise they are null. `total` is also null until Ollama has said it.
+
+In the state `missing`, the button says "Go on with the download" if `done` is not null, and "Download 3.3 GB" if it is. `done` can be 0, if the download ended before its first byte.
 
 ### POST api/model/check
 
@@ -414,7 +416,7 @@ The form is the same as in Mastery API:
 {"error": {"code": "empty_answer", "message": "Write something first, or choose \"I don't know\"."}}
 ```
 
-The page shows `message` as it is, in the dialog if one is open, otherwise as a short message at the bottom. What the student has typed stays.
+The page shows `message` as it is: in the dialog that has sent the request, or as a short message at the bottom if that dialog is closed or there was none. What the student has typed stays.
 
 | Status | `code` | When | `message` |
 |---|---|---|---|

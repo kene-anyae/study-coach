@@ -9,14 +9,24 @@ from pathlib import PurePath
 from sqlite3 import Connection, Row
 
 from coach.errors import NotesError
-from coach.notes import MAX_FILE_BYTES, clean_text, parse_notes
-from window.data import Data, RequestError
+from coach.notes import MAX_FILE_BYTES, clean_text, decode, parse_notes
+from window.data import MESSAGES, Data, RequestError
 from window.facts import find_facts
 from window.rules import corrected_due
 
 KINDS = ("mix", "choice", "typed")
 SIZES = (5, 10, 15)
-THEMES = ("late-night", "ember", "pure-black", "daylight", "sakura", "deep-sea")
+
+# The names of the themes, and the background of each one. The window has this color before the page
+# is there, so nothing flashes. The same colors are in window/page/theme.js, and a test compares them.
+THEMES = {
+    "late-night": "#12141f",
+    "ember": "#1b1113",
+    "pure-black": "#000000",
+    "daylight": "#ffffff",
+    "sakura": "#ffeef2",
+    "deep-sea": "#06222b",
+}
 
 PASTED_SOURCE = "Pasted notes"
 PASTED_TOPIC = "My notes"
@@ -81,6 +91,12 @@ def build_home(connection: Connection, model: dict, today: date) -> dict:
 
 def read_settings(connection: Connection) -> Row:
     return connection.execute("SELECT * FROM settings").fetchone()
+
+
+def get_theme(data: Data) -> str:
+    """Return the name of the theme that the student has chosen."""
+    with data.transaction() as connection:
+        return read_settings(connection)["theme"]
 
 
 def repair_days(connection: Connection, today: date) -> None:
@@ -148,8 +164,7 @@ def save_settings(
     theme: str,
 ) -> dict:
     """Save all five settings and return Home."""
-    switches_fit = isinstance(practice, bool) and isinstance(reviews, bool)
-    if kind not in KINDS or size not in SIZES or theme not in THEMES or not switches_fit:
+    if kind not in KINDS or size not in SIZES or theme not in THEMES:
         raise RequestError("invalid")
     with data.transaction() as connection:
         connection.execute(
@@ -160,6 +175,19 @@ def save_settings(
 
 
 # Notes
+
+
+def read_file(content: bytes) -> dict:
+    """Return Text: what is in a file that the student has chosen."""
+    if len(content) > MAX_FILE_BYTES:
+        raise notes_error(MESSAGES["too_large"])
+    try:
+        text = decode(content)
+    except NotesError as error:
+        raise notes_error(str(error)) from error
+    if not text.strip():
+        raise notes_error("This file is empty.")
+    return {"text": text}
 
 
 def check_notes(data: Data, text: str, source: str | None) -> dict:
@@ -187,7 +215,7 @@ def read_notes(text: str, source: str | None) -> NewNotes:
     # Half of an emoji is possible in JSON, but it cannot be saved as UTF-8.
     content = text.encode("utf-8", "ignore")
     if len(content) > MAX_FILE_BYTES:
-        raise notes_error(f"The notes are too large. Use at most {MAX_FILE_BYTES:,} bytes.")
+        raise notes_error(MESSAGES["too_large"])
 
     topic_without_heading = PASTED_TOPIC if source is None else PurePath(source).stem
     try:

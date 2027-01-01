@@ -69,13 +69,20 @@ window/
     index.html         header, main, navigation, dialog, two places for messages
     style.css          the styles of the mockup
     theme.js           colors and background pictures, taken over from the mockup
-    app.js             screens, buttons, keys
+    app.js             the start, what each button does, keys
+    screens.js         which screen is shown, and the last Home
+    home.js            the HTML of Topics and Progress
+    notes.js           the dialogs for adding, replacing and deleting notes
+    settings.js        the dialog for the settings
+    basics.js          esc(), short messages, opening and closing the dialog
+    requests.js        sends the requests
     coach.ico          the icon of the header, in 16, 32, 48 and 256 pixels
     fonts/             atkinson-400.woff2, atkinson-700.woff2, gabarito.woff2, two licenses
 tests/
+  conftest.py          the browser and the page for test_window_page*.py
   window_fakes.py      FakeModel, and helpers for several test files
   window_crash_child.py   one run in its own process, for the crash tests
-  test_window_*.py     one file for each file above, and test_window_page.py for the page
+  test_window_*.py     one file for each file above, and test_window_page*.py for the page
 ```
 
 The new tests stay directly in `tests`, because pytest needs different file names there. `pytest -k window` runs only them.
@@ -95,7 +102,7 @@ The new tests stay directly in `tests`, because pytest needs different file name
 5. **Worker.** It imports `coach.model` inside its thread. That takes 1.1 to 1.7 seconds, and the window does not wait for it.
 6. **Window.** Title `Study Coach`, icon `coach.ico`, 1100 x 800 but never larger than the screen minus 40 x 80, at least 380 x 480. The background is the color of the theme, so there is no white flash. Text can be selected, and Ctrl with the mouse wheel zooms. `private_mode=False` and `storage_path=<folder>\webview`, because the other mode builds its folder anew at each start.
 7. A small thread waits for the event of step 2. When it is set, it restores the window if it is minimized and brings it to the front.
-8. **End.** `webview.start()` returns when the window is closed. Then: close the database (this waits for a save that is under way), tell Ollama to free the model if we have used it (at most 1 second, errors are ignored), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`.
+8. **End.** `webview.start()` returns when the window is closed. Then: stop the worker and free the model's memory with `worker.close()` (at most 1 second, errors are ignored), close the database (this waits for a save that is under way), and end the program with `os.kill(os.getpid(), signal.SIGTERM)`. The worker comes first, because otherwise a question that is being written would be saved into a closed database.
 
 **Why such a hard end?** Python's usual end took up to several seconds here, because .NET and LangChain clean up first. A double click in that time would do nothing. This way it takes 0.08 seconds. Nothing can be lost, because the database is closed already. A request that is still running ends with the program, and Ollama stops working on it at once.
 
@@ -429,7 +436,7 @@ Before each step it looks into the database. The first line that fits is done:
 
 - **Line 3 is the whole trick.** The 4 questions are written while the student reads the notes, and the next 4 while the student answers the last ones. After a round that was mastered, they wait for the review. There is no queue and no plan that could get out of step with the database.
 - **When a run starts**, each place takes the oldest question of its kind that was written ahead. The worker fills the other places.
-- **A grade never waits for a whole question.** Writing a choice has two requests, and between them the worker grades first. So a student waits at most about 4 seconds longer than the grade itself takes.
+- **A grade never waits for a whole question.** Writing one can take several requests: a choice has two, and a draft that is thrown away needs new ones. Before each request except the first, the worker grades a waiting answer. So a student waits only for the one request that is running, at most about 4 seconds longer than the grade itself takes.
 
 **How long the student waits.** A choice takes about 7 seconds, a typed question 1, a grade 1. Someone who opens a part and starts at once sees the first question after about 7 seconds. Someone who reads for half a minute finds 4 questions ready. The very first request after a pause takes about 5 seconds more here, and up to a minute on a slow computer, because the model is loaded into memory.
 
@@ -559,7 +566,7 @@ class LocalModel:
     def free_memory(self) -> None: ...
 ```
 
-`between` is called between the two requests of a choice. That is where a waiting grade is done.
+`between` is called before every request except the first one of a question. That is where a waiting grade is done, and where the message for a problem goes away.
 
 ### What the student sees
 
@@ -572,7 +579,7 @@ class LocalModel:
 | `not_installed` | **Ollama is missing.** Study Coach uses a free program called Ollama to write and grade questions on this computer. Install it once. Study Coach then finds it by itself. | Get Ollama, Check again |
 | `not_running` | **Ollama is not running.** Open Ollama from the Start menu. Study Coach then finds it by itself. | Check again |
 | `not_ollama` | **Another program is in the way.** It uses the place where Ollama should answer (port 11434). Close that program, or restart Ollama. | Check again |
-| `missing` | **One download is left.** The coach needs a language model that runs on this computer. It has 3.3 GB and is downloaded once. | Download 3.3 GB |
+| `missing` | **One download is left.** The coach needs a language model that runs on this computer. It has 3.3 GB and is downloaded once. | Download 3.3 GB. If `done` is not null: Go on with the download |
 | `downloading` | **Downloading the model.** 1.2 of 3.3 GB. You can add notes in the meantime. If you stop or close the window, it goes on from here next time. | Stop |
 | `trouble` | **The coach has a problem.** One of the texts below. Your answers are saved. | Try again |
 
@@ -594,6 +601,7 @@ Topics, progress, settings and adding notes never wait for the model. Neither do
 - The worker sends `POST /api/pull` with `{"model": "qwen3.5:4b"}` and reads one JSON object for each line. `total` and `completed` come for each `digest`. The page shows the sums. A line without `completed` counts as 0.
 - **Stop:** close the connection. Ollama then stops and keeps what it has. The next start goes on from there. Closing the window does the same.
 - **Errors** come with status 200 and a line `{"error": "..."}`. The state goes back to `missing`, with `The download has stopped. Ollama says: ...` and the button "Go on with the download". The same if the connection ends or nothing arrives for 60 seconds.
+- **Which button:** in the state `missing`, `done` and `total` keep the last numbers after a download that was stopped or broke off since the program started. Then the button says "Go on with the download". Otherwise they are null, and it says "Download 3.3 GB".
 - It is finished when `check()` finds the model, not when the last line says so.
 
 ### Closing
@@ -652,7 +660,7 @@ What this does not stop: another program of the same Windows user can read `stud
 
 ## The page
 
-The mockup is right for everything that is not listed here. Plain HTML, CSS and JavaScript, no build step. `theme.js` and `app.js` are loaded with `type="module"`.
+The mockup is right for everything that is not listed here. Plain HTML, CSS and JavaScript, no build step. `index.html` loads only `app.js`, with `type="module"`. The other modules are imported from there.
 
 ### What is different from the mockup
 
@@ -668,17 +676,24 @@ The mockup is right for everything that is not listed here. Plain HTML, CSS and 
 | A part with an open run | Its button says "Continue with ...", and its line "Question 4 of 10" |
 | Card of a topic | At the bottom a link "Delete this topic" |
 | First start | The second point says "Read the part once, then answer one question at a time." |
+| Settings | The text for "Multiple choice" is "Tap an answer, then see why it is right or wrong", because the other options get no reason |
+| Long lists | The main button of a topic stays in view, on a strip that hides the list behind it. With two columns, "Add notes" does the same. With one column it stands below the topics |
+| Adding notes | "Close" stands next to "Add this topic", as in the two questions below. The buttons of every dialog are at its end and stay in view, also "Done" in the settings |
 | Sample notes | The button loads `notes/sample.md` and saves it like any other notes |
 | Gone | The note about the mockup, "Jump to a screen", the fonts from Google |
 
-**The questions before something is removed.** They replace the content of the open dialog. Escape and the second button change nothing.
+**The questions before something is removed.** They replace the content of the open dialog. Escape and the second button change nothing. "Cancel" leads back to the notes, so the student can give the topic another name.
 
 | | Title | Text | Buttons |
 |---|---|---|---|
 | Replace | Replace the notes for "Photosynthesis"? | Parts with the same name keep their progress. *If parts are gone:* These parts are not in the new notes. They are removed together with their progress: Calvin cycle. *If a run starts again:* An open round starts again, because its notes have changed: Light reactions. | Replace the notes, Cancel |
 | Delete | Delete "Photosynthesis"? | Its notes, questions and progress are removed from this computer. Your own file is not touched. | Delete this topic, Keep it |
 
-**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.`
+**Adding notes.** Half a second after the last key, the page sends the text and shows the parts with their number of facts, or the error. If a part has fewer facts than a round has questions: `Parts with fewer than 10 facts get shorter rounds: one question for each fact.` If there is text before the first `##`: `Text before the first ## is not used for questions.` Notes that were not saved are still in the field when the dialog is opened again. "Add this topic" works only while the dialog shows what was found in exactly the text that is in the field. If the check itself fails, for example because the disk is full, the button works too.
+
+**The order of requests.** Everything that changes or returns what is saved is sent one after the other. So the last click is the one that is saved, and an older reply never replaces a newer one. `notes/read` and `notes/check` can take longer and change nothing. They are sent at once, and only the reply to the newest one is shown.
+
+**Late replies.** In the meantime, the student can close the dialog and open another one. So a reply, also an error, changes the dialog only if it still shows what has sent the request. Otherwise there is only a short message at the bottom, which also lies above a dialog. A new setting counts at once, before it is saved. If it cannot be saved, the page goes back to what is saved and says so.
 
 ### Colors
 
@@ -706,7 +721,8 @@ The picture is drawn on a canvas in pieces of 10 milliseconds, at the start, aft
 | Buttons | At least 44 px high, the main one 50 px. Corners 12 px, cards 16 px |
 | Width | 1080 px for Topics and Progress, 760 px for a question |
 | From 900 px | Topics and Progress have two columns |
-| Below 760 px | One column, and the navigation moves to the bottom |
+| Below 760 px | The navigation moves to the bottom |
+| Up to 400 px high | Nothing stays in view, and the whole page scrolls. The smallest window with text at 200 % has 182 x 221 px |
 
 Fonts: three files, 69 KB together, Latin letters only. They are the "latin" files that Google Fonts serves for Atkinson Hyperlegible (400, 700) and Gabarito (one file for all weights). Both have the SIL Open Font License 1.1, and its text is in the same folder. Other letters use the font of Windows.
 
@@ -726,16 +742,18 @@ Fonts: three files, 69 KB together, Latin letters only. They are the "latin" fil
 | The last question | The main button of the result |
 | A change of the screen with the navigation | Stays on the navigation |
 | Closing a dialog | The button that opened it. After saving notes: the main button of the new topic |
+| Something else, if the button with the focus is gone | The main button, or the page itself if there is none |
 
 - **A key that is held down counts once** (`event.repeat` is ignored). Otherwise a long Enter would send the answer and skip its grade.
-- **Every button is off while its request runs.** The server is safe against a second click anyway.
-- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The question is ready.`, and every short message. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
+- **Every button is off while its request runs**, with `aria-disabled`, because a button with `disabled` loses the focus. The server is safe against a second click anyway.
+- **The second click of a double click does nothing**, for every button: `event.detail > 1`, or less than half a second and 20 pixels after the last click, because Edge counts two single clicks if the mouse moves 3 pixels. It can hit a button of a dialog that the first click has opened, and nobody has read the question yet. It also does not count as a click next to the dialog, which closes it.
+- **Screen reader.** The page has one hidden element with `aria-live="polite"` that always stays. It says: `Correct.`, `Not correct. The right answer is: ...`, `The coach is reading your answer.`, `The question is ready.`, and every short message. New text in an element that was just built is often not read out, so the screens themselves have no `role="status"`. While a dialog is open, the element is inside of it, because then a screen reader reads nothing outside. The row of results is one picture with a text: `Question 4 of 10, 2 right, 1 wrong`.
 - **Reduced motion** (`prefers-reduced-motion`): the moving line stands still, and nothing scrolls smoothly.
-- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color.
+- **High contrast** (`prefers-contrast: more` or `forced-colors`): no picture, and cards in one plain color. With `forced-colors`, Windows removes backgrounds and shadows. So dialogs, cards, buttons and bars get a border, and the filled part of a bar has the color `Highlight`.
 
 ## Tests
 
-No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about a minute.
+No test needs Ollama, a model or the internet. All of the window's tests: `.venv\Scripts\python -m pytest -k window`, in about two minutes. More than half of it are the tests in the browser.
 
 | What | How |
 |---|---|
@@ -749,15 +767,16 @@ No test needs Ollama, a model or the internet. All of the window's tests: `.venv
 | Killed program | `window_crash_child.py` runs in its own process and ends itself with `os._exit(9)` at a chosen moment of the table in [When something is saved](#when-something-is-saved). Then the file is opened again and the answers are counted |
 | The window | One test starts the real window with its own `STUDY_COACH_DATA`, starts it a second time, closes it, and checks that no process is left |
 
-**How the fake model gets in.** `Worker(data, make_model)` calls `make_model()` in its thread. The program passes `LocalModel`, the tests pass a function that returns their `FakeModel`. It writes numbered questions: the right option is always `right`, and a typed answer is correct if it is `right`. A test can tell it to fail, to lose the connection, to report a missing model, or to wait until the test lets it go on. There is no switch for it in the program.
+**How the fake model gets in.** `Worker(data, make_model, folder)` calls `make_model()` in its thread. The program passes `make_local_model`, the tests pass a function that returns their `FakeModel`. It writes numbered questions: the right option is always `right`, and a typed answer is correct if it is `right`. A test can tell it to fail, to lose the connection, to report a missing model, or to wait until the test lets it go on. There is no switch for it in the program.
 
-**Why Playwright.** It waits for the page by itself, installs on Python 3.14, and starts the Edge of Windows with `channel="msedge"`. GitHub's `windows-latest` has Edge too. One browser for the whole run and a new page for each test: 21 small tests took 7 seconds.
+**Why Playwright.** It waits for the page by itself, installs on Python 3.14, and starts the Edge of Windows with `channel="msedge"`. GitHub's `windows-latest` has Edge too. One browser for each file and a new page for each test, which takes about half a second.
 
-Three things to know:
+Four things to know:
 
 - The policy of the page forbids `page.wait_for_function()` with a text. Use `expect(...)`.
 - `serve_forever(poll_interval=0.02)` in tests. The usual value makes each test wait half a second at its end.
 - `reduced_motion="reduce"`, and no fixed waiting times.
+- The pages have the clock of Playwright. `page.clock.run_for(500)` skips a pause, for example the one after typing. One test types in real time.
 
 **The page tests, about 20:** first start and sample notes; adding notes with an error, by file and by text; replacing with a removed part; deleting; a whole round of 5 with both kinds; a round that is not enough, then the notes with what went wrong; misclick; changing a grade; "I don't know"; a practice that goes over into a round; a review that is due; stop and go on; a double click on an option, on "Start the round" and on "Next question"; only the keyboard; focus after each step; a question that is not ready; Ollama missing, then found; the download with progress and stop; notes that contain `<img src=x onerror=...>`; each theme with the colors above; 380 pixels wide without sideways scrolling.
 

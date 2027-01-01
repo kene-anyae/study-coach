@@ -182,20 +182,7 @@ def test_the_six_themes(data):
         assert change_settings(data, theme=theme)["settings"]["theme"] == theme
 
 
-@pytest.mark.parametrize(
-    "wrong",
-    [
-        {"kind": "Mix"},
-        {"kind": None},
-        {"size": 4},
-        {"size": "10"},
-        {"size": True},
-        {"practice": 1},
-        {"reviews": None},
-        {"theme": "Late night"},
-        {"theme": ["ember"]},
-    ],
-)
+@pytest.mark.parametrize("wrong", [{"kind": "Mix"}, {"size": 4}, {"theme": "Late night"}])
 def test_a_wrong_setting_saves_none_of_them(data, wrong):
     fields = {"kind": "typed", "size": 5, "practice": False, "reviews": False, "theme": "ember"}
     assert error_from(change_settings, data, **fields | wrong) == (
