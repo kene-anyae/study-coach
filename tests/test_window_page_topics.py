@@ -308,6 +308,7 @@ def test_a_full_disk_keeps_the_notes_and_the_button_works_again(
     page = open_page()
     text = make_notes(Cells=3)
     write_notes(page, text)
+    expect(spoken(page)).to_have_text("Biology: 1 part, 3 facts.")  # nobody clicks before that
     button(page, "Add this topic").click()
     message = "This could not be saved. Your disk may be full. Make some room and try again."
     expect(page.locator(".dialog-error")).to_have_text(message)
@@ -334,6 +335,7 @@ def test_replacing_asks_first_and_cancel_changes_nothing(open_page, server, expe
     page = open_page()
     new_notes = make_notes(Cells=12, Plants=12, Fungi=12).replace("# Biology", "# BIOLOGY")
     write_notes(page, new_notes)
+    expect(spoken(page)).to_have_text("BIOLOGY: 3 parts, 36 facts.")
     button(page, "Add this topic").click()
     question = page.get_by_role("dialog", name='Replace the notes for "Biology"?')
     expect(question).to_contain_text("Parts with the same name keep their progress.")

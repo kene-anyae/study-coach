@@ -2,7 +2,7 @@
 
 import { esc, focusOn, showError, showToast, speak } from "./basics.js";
 import { comesBackToday, progressScreen, topicsScreen } from "./home.js";
-import { noticeHtml, noticeText, showDownload } from "./model.js";
+import { noticeHtml, noticeText, showDownload, withoutNumbers } from "./model.js";
 import { sendInOrder } from "./requests.js";
 import {
   focusOf, placeOf, shortMessage, spokenText, stepOf, studyScreen,
@@ -121,6 +121,10 @@ export function showScreen(screen) {
   }
   draw(); // without a reply to show, the old screen stays until it comes. So nothing flickers
   if (state.home === null) return; // at the start, the header stays in view
+  scrollToTop();
+}
+
+function scrollToTop() {
   main.scrollTop = 0;
   main.scrollIntoView(); // in a very low window, the whole page scrolls and not only `main`
 }
@@ -157,7 +161,7 @@ let lastNotice = "";
 /** Tell a screen reader what is new about the model on Topics. */
 function announceModel() {
   const notice = noticeText(state.model);
-  if (notice === lastNotice) return;
+  if (withoutNumbers(notice) === withoutNumbers(lastNotice)) return;
   speak(notice || "The coach is ready.");
   lastNotice = notice;
 }
@@ -193,7 +197,7 @@ function drawStudy() {
   if (step === shownStep) return;
   const isOpened = shownStep === "";
   shownStep = step;
-  if (isNewPlace) main.scrollTop = 0;
+  if (isNewPlace) scrollToTop();
   if (isFocusHere && focusOf(now) !== null) {
     focusOn(focusOf(now));
     // The button below a long answer can be out of view.
@@ -203,6 +207,6 @@ function drawStudy() {
   if (before !== null && stepOf(before) === step) return; // it was announced already
   const message = shortMessage(before, now);
   const spoken = spokenText(before, now);
-  if (message) showToast(message, `${message} ${spoken}`.trim());
-  else if (spoken) speak(spoken);
+  if (message) showToast(message);
+  if (spoken) speak(spoken);
 }

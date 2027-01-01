@@ -459,6 +459,20 @@ def test_a_missing_package_has_its_own_message(messages, monkeypatch):
     assert messages == ['A package is missing. Follow "Set it up" in the README again.']
 
 
+@pytest.mark.parametrize(
+    "package", ["webview", "httpx", "ollama", "pydantic", "langchain_core", "langchain_ollama"]
+)
+def test_a_package_that_only_the_worker_needs_is_missed_before_the_window_opens(
+    messages, monkeypatch, package
+):
+    shown = []
+    monkeypatch.setattr(main_module, "show_window", lambda *arguments: shown.append(arguments))
+    monkeypatch.setitem(sys.modules, package, None)  # for Python, it is not installed then
+    main_module.main()
+    assert messages == ['A package is missing. Follow "Set it up" in the README again.']
+    assert shown == []
+
+
 def test_a_damaged_file_that_is_in_use_stays(messages, tmp_path, monkeypatch):
     file = tmp_path / "data" / "study.sqlite"
     file.parent.mkdir()

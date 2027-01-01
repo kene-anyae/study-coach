@@ -399,7 +399,7 @@ button.part:hover b {
   width: 2px;
   background: var(--ink);
 }
-.stays { /* a button that stays in view below a long list */
+.stays { /* the main button, which stays in view below a long list */
   position: sticky;
   bottom: calc(-1 * var(--end)); /* at the very bottom, without the space that `main` has there */
   margin: -12px 0;
@@ -668,7 +668,10 @@ textarea:focus {
 .points {
   display: grid;
   gap: 10px;
-  padding-inline-start: 22px;
+  padding: 0;
+}
+.points li { /* room for the bullet, in an Arabic text on the right */
+  margin-inline-start: 22px;
 }
 .score {
   display: grid;
@@ -968,7 +971,7 @@ legend {
     border-color: GrayText;
     color: GrayText;
   }
-  .bar i, .bar.done i {
+  .bar i, .bar.done i, .waiting i {
     background: Highlight;
   }
   .bar::after {

@@ -665,6 +665,20 @@ def test_the_page_is_told_that_no_good_question_was_found(tmp_path):
         assert (run["stuck"], run["waiting"]) == (False, None)
 
 
+def test_the_next_question_can_be_one_that_will_not_come(tmp_path):
+    model = FakeModel()
+    with running_server(tmp_path, model=model) as server:
+        post(server, "api/start", {"part_id": add_part(server), "type": "round"})
+        server.worker.step()
+        model.bad_questions = 3
+        let_worker_finish(server)
+        question = {"question_id": get(server, "api/study")["run"]["question"]["id"]}
+        _, study = post(server, "api/answer", question | {"dont_know": True})
+        assert study["run"]["stuck"] is False  # there is a question on the screen
+        _, study = post(server, "api/next", question)
+        assert (study["run"]["waiting"], study["run"]["stuck"]) == ("question", True)
+
+
 def test_the_model_is_downloaded(tmp_path):
     model = FakeModel()
     model.problems["check"] = ModelError("", "missing")

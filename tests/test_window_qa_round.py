@@ -397,6 +397,7 @@ def test_what_cannot_be_saved_says_so_and_works_the_next_time(open_page, server,
         page.route(f"**/{path}", lambda route: route.fulfill(status=500, body=error), times=1)
         before = main(page).inner_text()
         button(page, name).click()
+        expect(toast(page)).to_be_visible()  # a hidden one still has the text of the last time
         expect(toast(page)).to_have_text(message)
         expect(main(page)).to_have_text(before, use_inner_text=True)
         expected_errors.append("500")
@@ -527,9 +528,9 @@ def test_criterion_7_nothing_is_said_twice_after_a_look_at_another_screen(open_p
     add_parts(server, kind="typed", Cells=2)
     page = open_page()
     button(page, "Start Cells").click()
+    heard = listen(page)
     button(page, "Start the round").click()
     expect(page.locator(".waiting")).to_be_visible()
-    heard = listen(page)
     assert heard() == [WRITING]
 
     sent = []
@@ -572,9 +573,9 @@ def test_criterion_7_each_problem_in_a_run_is_read_out_once(open_page, server, m
     add_parts(server)
     page = open_page()
     button(page, "Start Cells").click()
+    heard = listen(page)
     button(page, "Start the round").click()
     expect(page.locator(".waiting")).to_have_text(WRITING)
-    heard = listen(page)
     assert heard() == [WRITING]
     for reason, detail, title, text, _ in PROBLEMS:
         set_problem(server, model, reason, detail)

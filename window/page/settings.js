@@ -110,7 +110,8 @@ async function save() {
     // The notes before a round say how many questions it will have.
     if (state.screen === "study") await updateStudy("api/study");
   } catch (error) {
-    if (unsaved !== settings) return; // a newer click is on its way, with all five settings again
+    // A newer click is on its way, with all five settings again.
+    if (unsaved !== null && unsaved !== settings) return;
     unsaved = null;
     showSettings(); // what is saved
     showError(error, allInputs().length > 0);
