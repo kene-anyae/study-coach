@@ -69,7 +69,7 @@ def test_home_as_in_the_contract(data):
     finish_run(data, calvin, "round", right=7)
     study = start_run(data, MODEL, DAY, calvin, "round")
     while study["run"]["position"] < 3:
-        study = take_step(data, study)
+        study = take_step(data, study, right=study["run"]["position"] < 2)
 
     assert get_home(data, MODEL, DAY) == {
         "settings": SETTINGS,
@@ -86,7 +86,7 @@ def test_home_as_in_the_contract(data):
                      "last_total": 10, "mastered": True, "comes_back_in": 3, "open_run": None},
                     {"id": calvin, "name": "Calvin cycle", "facts": 11, "last_right": 7,
                      "last_total": 10, "mastered": False, "comes_back_in": None,
-                     "open_run": {"type": "round", "position": 3, "size": 10}},
+                     "open_run": {"type": "round", "position": 3, "size": 10, "right": 2}},
                     {"id": why, "name": "Why it matters", "facts": 11, "last_right": None,
                      "last_total": None, "mastered": False, "comes_back_in": None,
                      "open_run": None},
@@ -121,6 +121,26 @@ def test_which_part_is_next(data):
     finish_run(data, first, "round", right=5)
     assert next_part() is None  # all are mastered
     assert next_part(DAY + timedelta(days=3)) == first
+
+
+@pytest.mark.parametrize("type", ["practice", "round"])
+def test_an_open_run_counts_its_own_right_answers(data, type):
+    """Also the one that is still on the screen with its grade, and none of an earlier round."""
+    [part_id] = add_notes(data, Cells=4)
+    change_settings(data, kind="choice")
+    finish_run(data, part_id, "round", right=3)
+    start_run(data, MODEL, DAY, part_id, type)
+    write_all(data)
+    study = get_study(data, MODEL)
+    runs = [parts_of(data)["Cells"]["open_run"]]
+    for is_right in (True, False, True):
+        study = take_step(data, study, right=is_right)
+        runs.append(parts_of(data)["Cells"]["open_run"])
+        study = take_step(data, study)  # "Next question"
+    assert runs == [
+        {"type": type, "position": position, "size": 4, "right": right}
+        for position, right in [(0, 0), (0, 1), (1, 1), (2, 2)]
+    ]
 
 
 # The calendar
@@ -199,6 +219,7 @@ def test_check_shows_what_is_in_new_notes_and_saves_nothing(data):
     text = "Some words first.\n" + make_notes(Cells=2, Atoms=3)
     assert check_notes(data, text, "biology.md") == {
         "topic": "Biology",
+        "has_title": True,
         "has_intro": True,
         "parts": [{"name": "Cells", "facts": 2}, {"name": "Atoms", "facts": 3}],
         "replaces": None,
@@ -212,7 +233,8 @@ def test_check_shows_what_is_in_new_notes_and_saves_nothing(data):
 )
 def test_the_topic_of_notes_without_a_heading(data, source, topic):
     text = "## Cells\nCells are small."
-    assert check_notes(data, text, source)["topic"] == topic
+    found = check_notes(data, text, source)
+    assert (found["topic"], found["has_title"]) == (topic, False)
     home = save(data, text, source)
     assert home["topics"][0]["name"] == topic
     assert home["topics"][0]["source"] == (source or "Pasted notes")
@@ -221,7 +243,19 @@ def test_the_topic_of_notes_without_a_heading(data, source, topic):
 @pytest.mark.parametrize(
     "text, message",
     [
-        ("", "There is no ## heading. Each category starts with one, like: ## Cells"),
+        ("", "There is no part yet. Each part starts with a line like this: ## Cells"),
+        (
+            "#Volcanoes\n##First part\nMagma is molten rock.",
+            "Line 2: a space is missing after ##. Write it like this: ## First part",
+        ),
+        (
+            "# A\n## Cells\nCells are small.\n\n  ##\u00a0Atoms ##\nAtoms are small.",
+            "Line 5: a space is missing after ##. Write it like this: ## Atoms",
+        ),
+        (
+            "##**1. Cells**\nCells are small.",
+            "Line 1: a space is missing after ##. Write it like this: ## **1. Cells**",
+        ),
         (
             "# A\n## Cells\n## Atoms\nAtoms are small.",
             'Line 2: there is no text under "Cells". '
@@ -237,12 +271,55 @@ def test_the_topic_of_notes_without_a_heading(data, source, topic):
             "The notes are too large. Use at most 1,000,000 bytes.",
         ),
     ],
-    ids=["no part", "part without text", "part without a fact", "too large"],
+    ids=["no part", "no space", "no space in one of two parts", "no space, bold",
+         "part without text",
+         "part without a fact", "too large"],
 )
 def test_notes_that_cannot_be_used(data, text, message):
     assert error_from(check_notes, data, text, None) == ("notes_invalid", message)
     assert error_from(save, data, text) == ("notes_invalid", message)
     assert count_rows(data) == [0, 0, 0, 0, 0]
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["---\n##draft\ntags: cells\n---\n", "```\n##this is code\n```\n", "###Smaller\n", "##\n"]
+    + ["##------------\n", "##=====\n", "##! a comment\n"],
+)
+def test_this_is_not_a_part_without_a_space(data, before):
+    found = check_notes(data, f"{before}# Biology\n## Cells\nCells are small.", None)
+    assert (found["topic"], [part["name"] for part in found["parts"]]) == ("Biology", ["Cells"])
+
+
+def test_a_comment_in_a_code_block_without_an_end_is_not_a_part(data):
+    text = "# Biology\n## Cells\nCells are small.\n```\n##comment\nx = 1"
+    assert [part["name"] for part in check_notes(data, text, None)["parts"]] == ["Cells"]
+
+
+@pytest.mark.parametrize(
+    "text, source, first_words",
+    [
+        ("# Biology", None, "There is no part yet."),
+        ("##Cells\nCells are small.", None, "Line 1: a space is missing after ##."),
+        ("## Cells\n```\ncode\n## Atoms\nAtoms are small.", None, "Line 2: the code block"),
+        ("## " + "x" * 101 + "\nCells are small.", None, "Line 1: this heading has 101"),
+        ("# " + "x" * 101 + "\n## Cells\nCells are small.", None, "Line 1: this heading has 101"),
+        ("## Cells\nCells are small.", "x" * 101 + ".md", "There is no # heading, and the file"),
+        ("".join(f"## {n}\nCells are small.\n" for n in range(51)), None, "There are 51 ##"),
+        ("## Cells\nCells are small.\n## CELLS\nThey are.", None, "Lines 1 and 3 have the same"),
+        ("## Cells\n\n## Atoms\nAtoms are small.", None, 'Line 1: there is no text under "Cells"'),
+        ("## Cells\nWho knows that?", None, '"Cells" has nothing that can be asked about.'),
+        ("x" * 1_000_001, None, "The notes are too large."),
+    ],
+)
+def test_no_message_about_notes_has_a_word_of_the_terminal_version(
+    data, text, source, first_words
+):
+    """All that parse_notes() can refuse, and what the window refuses itself."""
+    code, message = error_from(check_notes, data, text, source)
+    assert code == "notes_invalid"
+    assert message.startswith(first_words)
+    assert "categor" not in message.casefold()
 
 
 def test_exactly_1000000_bytes_are_allowed(data):

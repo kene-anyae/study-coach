@@ -142,6 +142,10 @@ function foundHtml(found) {
     (part) => `<li>${nameHtml(part.name)}: ${plural(part.facts, "fact")}</li>`,
   );
   const hints = [];
+  if (!found.has_title) {
+    hints.push(`The topic is called "${nameHtml(found.topic)}", because there is no title line like `
+      + "this: # Biology");
+  }
   if (found.parts.some((part) => part.facts < size)) {
     hints.push(`Parts with fewer than ${size} facts get shorter rounds: one question for each `
       + "fact.");

@@ -23,9 +23,10 @@ from window_fakes import (
     type_notes,
 )
 
-from window.topics import save_notes, save_settings
+from window.topics import delete_topic, save_notes, save_settings
 
-SAMPLE = (Path(__file__).parent.parent / "notes" / "sample.md").read_text(encoding="utf-8")
+PROJECT = Path(__file__).parent.parent
+SAMPLE = (PROJECT / "notes" / "sample.md").read_text(encoding="utf-8")
 ALL_TABLES = ("topics", "parts", "facts", "rounds", "questions", "settings")
 
 
@@ -99,6 +100,20 @@ def test_the_first_steps_and_the_sample_notes_with_one_button(open_page, server)
     assert read(server.data, "SELECT name, source FROM topics") == [
         ("Photosynthesis", "sample.md")
     ]
+
+
+def test_the_first_screen_and_the_readme_say_the_same_about_a_round(open_page):
+    """A short part has fewer than 10 questions, so "9 of 10" would be wrong there."""
+    readme = (PROJECT / "README.md").read_text(encoding="utf-8")
+    for_the_window = readme.partition("## Use the window")[2].partition("## The terminal")[0]
+    page = open_page()
+    expect(page.locator("ol li").last).to_contain_text("Get at least 90 % right")
+    assert "at least 90 % right" in for_the_window
+    for text in (page.locator("main").inner_text(), for_the_window):
+        assert "9 of 10" not in text
+    # No part has new questions for ever, so nobody promises them.
+    assert "the next round starts from zero and asks in other words" in for_the_window
+    assert "new questions" not in for_the_window
 
 
 def test_progress_and_question_at_the_first_start(open_page):
@@ -205,7 +220,7 @@ def test_the_same_file_can_be_chosen_again_after_a_correction(open_page):
 def test_notes_that_cannot_be_used_say_why_and_stay(open_page, server, expected_errors):
     page = open_page()
     write_notes(page, "# Only a topic")
-    message = "There is no ## heading. Each category starts with one, like: ## Cells"
+    message = "There is no part yet. Each part starts with a line like this: ## Cells"
     expect(page.locator("#found")).to_have_text(message)
     expect(spoken(page)).to_have_text(message)
     expect(button(page, "Add this topic")).to_be_disabled()
@@ -230,6 +245,51 @@ def test_notes_that_cannot_be_used_say_why_and_stay(open_page, server, expected_
     expect(button(page, "Add this topic")).to_be_disabled()
     assert read(server.data, "SELECT * FROM topics") == []
     expected_errors += ["400", "400"]
+
+
+def test_a_part_without_a_space_is_shown_as_it_should_be(open_page, expected_errors):
+    page = open_page()
+    write_notes(page, "#Volcanoes\n##First <b>part</b>\nMagma is molten rock.")
+    message = "Line 2: a space is missing after ##. Write it like this: ## First <b>part</b>"
+    expect(page.locator("#found")).to_have_text(message)
+    expect(spoken(page)).to_have_text(message)
+    expect(button(page, "Add this topic")).to_be_disabled()
+    expected_errors.append("400")
+
+
+def test_without_a_title_the_box_says_why_the_topic_has_this_name(open_page):
+    def reason(name):
+        return f'The topic is called "{name}", because there is no title line like this: # Biology'
+
+    page = open_page()
+    facts = "".join(f"- This is fact number {number}.\n" for number in range(10))
+    write_notes(page, f"#Volcanoes\n\n## Lava\n{facts}")  # not a title without the space
+    expect(page.locator("#found h3")).to_have_text("My notes")
+    expect(page.locator("#found p").first).to_have_text(reason("My notes"))
+    type_notes(page, f"# My notes\n## Lava\n{facts}")  # the same name, and here it is a title
+    expect(page.locator("#found li")).to_have_count(1)
+    expect(page.locator("#found p")).to_have_count(0)
+    choose_file(page, f"{NASTY}.md", f"## Lava\n{facts}".encode())
+    expect(page.locator("#found p")).to_have_text([reason(NASTY)])
+
+
+@pytest.mark.parametrize("width, height", [(1100, 800), (1084, 761)])
+def test_what_was_found_can_be_read_without_scrolling(open_page, width, height):
+    """The window has 1100 x 800, and its frame takes some of it."""
+    page = open_page(width=width, height=height)
+    button(page, "Add my notes").click()
+    found = page.locator("#found")
+    notes = make_notes(Cells=8, Plants=8)
+    every_hint = "Some words first.\n" + notes.replace("# Biology", "")
+    for text, hints in [(notes, 1), (every_hint, 3)]:
+        type_notes(page, text)
+        expect(found.locator("p")).to_have_count(hints)
+        expect(found.locator("li")).to_have_count(2)
+        expect(found).to_be_in_viewport(ratio=1)
+        box, buttons = found.bounding_box(), page.locator(".dialog-buttons").bounding_box()
+        assert box["y"] + box["height"] <= buttons["y"]
+        for element in (page.locator(".dialog-body"), found.locator("ul")):
+            assert element.evaluate("one => one.scrollHeight - one.clientHeight") == 0
 
 
 def test_the_largest_notes_that_are_allowed(open_page, expected_errors):
@@ -440,7 +500,7 @@ def test_every_state_of_a_part_on_topics(open_page, server):
     ]
     bars = page.locator(".part .bar i")
     widths = [bar.evaluate("bar => bar.style.width") for bar in bars.all()]
-    assert widths == ["90%", "100%", "0%", "70%", "0%"]
+    assert widths == ["90%", "100%", "30%", "70%", "0%"]
     expect(page.locator(".part .bar.done")).to_have_count(2)  # the yellow ones
     expect(page.locator(".card-head")).to_contain_text("2 of 5 mastered")
     expect(page.get_by_role("heading", name="1 topic to review today")).to_be_visible()
@@ -478,6 +538,53 @@ def test_every_state_of_a_part_on_progress(open_page, server):
         "Today | Today | Biology",  # the nearest day first
         "Later | tomorrow | Physics",
         "Mastered | in 3 days | Biology",
+    ]
+
+
+def read_bars(page):
+    """Return the width of each bar, and what a screen reader says about it."""
+    return page.locator(".part .bar").evaluate_all(
+        "bars => bars.map(bar => [bar.firstElementChild.style.width, bar.ariaLabel])"
+    )
+
+
+def test_the_bar_of_an_open_round_shows_this_round(open_page, server):
+    """And not the last one. Next to it stands the question of this round too."""
+    save_settings(server.data, MODEL, DAY, "choice", 10, True, True, "late-night")
+    new, tried, practice, review = add_notes(server.data, New=8, Tried=8, Practice=8, Review=8)
+    finish_run(server.data, tried, "round", right=6)
+    finish_run(server.data, practice, "round", right=4)
+    finish_run(server.data, review, "round", right=8, today=DAY - timedelta(days=3))
+    for part_id, type in [
+        (new, "round"), (tried, "round"), (practice, "practice"), (review, "review")
+    ]:
+        study = start_run(server.data, MODEL, DAY, part_id, type)
+        while study["run"]["position"] < 3:
+            study = take_step(server.data, study, right=study["run"]["position"] < 2)
+    page = open_page()
+    assert rows_of(page, ".part") == [
+        "New | Question 4 of 8",
+        "Tried | Question 4 of 8",
+        "Practice | Practice 4 of 4",
+        "Review | Question 4 of 4",
+    ]
+    assert read_bars(page) == [
+        ["25%", "This round: 2 of 8 right so far"],
+        ["25%", "This round: 2 of 8 right so far"],
+        ["50%", "Last result: 4 of 8 right"],  # a practice does not count
+        ["100%", "Last result: 8 of 8 right"],  # the part is still mastered
+    ]
+    expect(
+        button(page, "New Question 4 of 8 This round: 2 of 8 right so far")
+    ).to_be_visible()
+
+    button(page, "Progress").click()
+    expect(title(page)).to_have_text("1 of 4 parts mastered")
+    assert read_bars(page) == [
+        ["0%", "No result yet"],
+        ["75%", "Last result: 6 of 8 right"],
+        ["50%", "Last result: 4 of 8 right"],
+        ["100%", "Last result: 8 of 8 right"],
     ]
 
 
@@ -539,6 +646,25 @@ def test_a_part_opens_the_question_screen(open_page, server):
     expect(title(page)).to_have_text("Cells")
     expect(page.locator("nav [aria-current=page]")).to_have_text("Question")
     expect(button(page, "Practice first")).to_be_focused()
+
+
+def test_a_short_message_does_not_come_along_to_another_screen(open_page, server):
+    page = open_page()
+    toast = page.locator("#toast")
+    for screen, heading in [("Progress", "0 of 3 parts mastered"), ("Question", "No question open")]:
+        button(page, "Topics").click()
+        button(page, "Try it with sample notes").click()
+        expect(toast).to_be_visible()
+        button(page, "Topics").click()  # it is there already, so nothing changes
+        assert toast.is_visible()
+        button(page, screen).click()
+        # Not expect(...).to_be_hidden(), because it waits until the message goes away by itself.
+        assert toast.is_hidden()
+        expect(title(page)).to_have_text(heading)
+        page.evaluate("async () => (await fetch('api/home')).text()")
+        delete_topic(server.data, MODEL, DAY, read(server.data, "SELECT max(id) FROM topics")[0][0])
+        page.reload()
+        page.clock.run_for(500)  # otherwise, the next click is the second one of a double click
 
 
 # Settings

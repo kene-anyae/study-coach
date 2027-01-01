@@ -59,7 +59,12 @@ export function showToast(text) {
   toast.showPopover();
   speak(text);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.hidePopover(), Math.max(3600, text.length * 80));
+  toastTimer = setTimeout(hideToast, Math.max(3600, text.length * 80));
+}
+
+/** Take the short message away, because it is about something that is not on the screen any more. */
+export function hideToast() {
+  toast.hidePopover();
 }
 
 /** Show why a request failed: in the dialog if it came from there, otherwise at the bottom. */

@@ -27,7 +27,7 @@ For the window. You need Windows 11, an internet connection, and about 10 GB of 
 
    You can close that window now, and you will not need it again.
 5. **Double-click `Study Coach`** (Windows may show it as `Study Coach.pyw`). The window opens.
-6. **Let it guide you to the AI model.** The window says what is missing. Click "Get Ollama", which is the free program that runs the model, and install it. Study Coach finds it by itself. Then click "Download 3.3 GB".
+6. **Let it guide you to the AI model.** A box on "Topics" says what is missing. It can take a few seconds to appear. Click "Get Ollama", which is the free program that runs the model, and install it. Study Coach finds it by itself. Then click "Download 3.3 GB".
 
 From now on, only step 5 is needed. Everything except the questions already works during the download.
 
@@ -46,7 +46,7 @@ From now on, only step 5 is needed. Everything except the questions already work
    ```
 
 2. Pick a part and read it. "Practice first" gives you 4 questions that do not count.
-3. Start the round. With at least 90 % right, the part is mastered. Otherwise you see what went wrong, and the next round starts from zero with new questions.
+3. Start the round. With at least 90 % right, the part is mastered. Otherwise you see what went wrong, and the next round starts from zero and asks in other words.
 4. A mastered part comes back after 3 days, then 7, then 21, with 4 questions.
 
 - **The sentence from your notes is what counts.** It is shown after every answer. The model can be wrong, so you can change the grade of an answer that you have typed.

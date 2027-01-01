@@ -139,11 +139,11 @@ def test_a_late_close_event_does_not_empty_the_next_dialog(open_page):
     expect(button(page, "Done")).to_be_visible()
 
 
-@pytest.mark.parametrize("old_parts, hits_the_button", [(1, False), (45, True)])
+@pytest.mark.parametrize("old_parts, hits_the_button", [(1, False), (16, True)])
 def test_a_double_click_does_not_replace_notes(
     open_page, server, expected_errors, old_parts, hits_the_button
 ):
-    """If many parts are removed, "Replace the notes" is exactly where "Add this topic" was.
+    """If 16 parts are removed, "Replace the notes" is exactly where "Add this topic" was.
 
     With few parts, the second click hits the place below the new question.
     """

@@ -9,7 +9,7 @@ from sqlite3 import Connection, Row
 
 from coach.notes import clean_text
 from window.data import Data, RequestError
-from window.facts import read_blocks
+from window.facts import is_same_text, read_blocks
 from window.rules import SHORT_SIZE, after_review, after_round, kind_at, needed, round_size
 from window.topics import choose_next_part, days_until, list_parts, read_settings
 
@@ -382,16 +382,27 @@ def build_notes(connection: Connection, part_id: int) -> dict:
 
 
 def find_missed(connection: Connection, round_id: int | None) -> list[dict]:
-    """Return the wrong answers of a run with what would have been right."""
+    """Return the questions of a run with a wrong answer: what was given, and what is right."""
     rows = connection.execute(
         """
-        SELECT question, answer, text AS sentence
-        FROM questions JOIN facts ON facts.id = fact_id
+        SELECT questions.*, text AS sentence FROM questions JOIN facts ON facts.id = fact_id
         WHERE round_id = ? AND correct = 0 ORDER BY questions.position
         """,
         (round_id,),
     )
-    return [dict(row) for row in rows]
+    return [build_missed(build_question(row)) for row in rows]
+
+
+def build_missed(question: dict) -> dict:
+    picked = question["picked"]
+    return {
+        "question": question["text"],
+        "given": question["written"] if picked is None else question["options"][picked],
+        "why": question["feedback"] if picked is None else question["reason"],
+        "answer": question["answer"],
+        "sentence": question["sentence"],
+        "same_text": question["same_text"],
+    }
 
 
 def build_run(connection: Connection, run: Row, stuck: bool) -> dict:
@@ -449,6 +460,7 @@ def build_question(question: Row) -> dict:
         "right_option": None,
         "answer": None,
         "sentence": None,
+        "same_text": None,
         "reason": None,
         "feedback": None,
     }
@@ -456,6 +468,7 @@ def build_question(question: Row) -> dict:
         fields["correct"] = question["correct"] == 1
         fields["answer"] = question["answer"]
         fields["sentence"] = question["sentence"]
+        fields["same_text"] = is_same_text(question["answer"], question["sentence"])
         fields["feedback"] = question["feedback"]
     if has_answer and not is_choice:
         fields["written"] = question["given"]
